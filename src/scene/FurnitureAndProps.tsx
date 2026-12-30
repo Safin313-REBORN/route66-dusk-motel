@@ -1,7 +1,9 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import * as THREE from 'three';
 import { FurnitureId } from '../data/motelData';
 import { getContactShadowTexture, getPBRSet } from '../core/PBRTextures';
+import { createClearcoatFlakeMaterial } from './AdvancedShaders';
+import { dynamicReflectionState, registerDynamicReflective } from './DynamicReflections';
 import { PHProp } from './PolyHavenModels';
 
 /**
@@ -295,6 +297,24 @@ export const ClassicSedan: React.FC<{
 }> = ({ color = '#4b545e', position, rotationY = 0, headlightsOn = false }) => {
   const bodyGeo = useMemo(() => getSedanBodyGeo(), []);
   const shadowTex = useMemo(() => getContactShadowTexture(), []);
+  const flakeMat = useMemo(
+    () =>
+      createClearcoatFlakeMaterial(color, dynamicReflectionState.envMap, {
+        metalness: 0.72,
+        roughness: 0.26,
+        flakeScale: 105.0,
+        flakeStrength: 0.15,
+      }),
+    [color]
+  );
+
+  useEffect(() => {
+    const unsub = registerDynamicReflective(flakeMat);
+    return () => {
+      unsub();
+      flakeMat.dispose();
+    };
+  }, [flakeMat]);
 
   return (
     <group position={position} rotation={[0, rotationY, 0]}>
@@ -304,10 +324,8 @@ export const ClassicSedan: React.FC<{
         <meshBasicMaterial map={shadowTex} transparent depthWrite={false} opacity={0.92} />
       </mesh>
 
-      {/* Beveled extruded sedan body shell (metallic dull real-world paint) */}
-      <mesh geometry={bodyGeo} castShadow receiveShadow>
-        <meshStandardMaterial color={color} metalness={0.58} roughness={0.34} />
-      </mesh>
+      {/* Beveled extruded sedan body shell w/ Clearcoat Metallic Flake Paint & live CubeCamera reflections */}
+      <mesh geometry={bodyGeo} material={flakeMat} castShadow receiveShadow />
 
       {/* Dark recessed greenhouse window band */}
       <mesh position={[0, 1.07, -0.18]}>

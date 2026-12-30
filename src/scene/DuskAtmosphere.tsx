@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { useGameStore } from '../state/gameStore';
 import { inputState } from '../core/InputState';
 import { CLOUD_PUFF_URL } from '../core/PBRTextures';
+import { sharedSunDir } from './AdvancedShaders';
 
 const HDRI_DAY_URL = '/textures/ph/skies/qwantani_dusk_2_puresky_2k.hdr';
 const HDRI_DUSK_URL = '/textures/ph/skies/belfast_sunset_puresky_2k.hdr';
@@ -53,11 +54,18 @@ const PALETTES = {
   },
 };
 
+// Upgrade #4: 3 Synchronized Texel-Snapped Cascaded Shadow Map Tiers
+// Split energy weights sum strictly to 1.00 (never overexposes while sharpening near shadows!)
+const CSM_WEIGHTS = [0.58, 0.26, 0.16] as const;
+const CSM_SNAPS = [0.0625, 0.25, 0.5] as const;
+
 /**
- * Photographed Sky (#11) & One Strong Low Sun (#1):
+ * Photographed Sky (#11) + 3-Cascade Texel-Snapped Shadow Maps (#4):
  *   - Uses the exact same real 2K Poly Haven HDRI photo for BOTH scene.background AND scene.environment.
- *   - Zero synthetic purple-magenta sky dome sphere!
- *   - Horizon-matched fogExp2 so distant desert mesas fade cleanly with zero milky veil on near props.
+ *   - Cascade 0 (Near ±11m @ 2048px): razor-sharp contact shadows on player, cars & doorways.
+ *   - Cascade 1 (Mid  ±34m @ 1024px): clean motel facade, porch & courtyard lantern shadows.
+ *   - Cascade 2 (Far  ±92m @ 1024px): Gas Station, Diner, trees & desert horizon shadows.
+ *   - Publishes live normalized sharedSunDir for Leaf SSS, grass backlighting & god rays.
  */
 export const DuskAtmosphere: React.FC = () => {
   const { scene } = useThree();
@@ -67,12 +75,17 @@ export const DuskAtmosphere: React.FC = () => {
   const activeEnv = useEnvironment({ files: envUrl });
   const mistTex = useTexture(CLOUD_PUFF_URL);
 
-  const keyLightRef = useRef<THREE.DirectionalLight>(null);
+  const csm0Ref = useRef<THREE.DirectionalLight>(null);
+  const csm1Ref = useRef<THREE.DirectionalLight>(null);
+  const csm2Ref = useRef<THREE.DirectionalLight>(null);
   const hemiRef = useRef<THREE.HemisphereLight>(null);
   const fogRef = useRef<THREE.FogExp2>(null);
   const mistGroupRef = useRef<THREE.Group>(null);
-  const keyTarget = useMemo(() => new THREE.Object3D(), []);
-  const curSunOffset = useRef(new THREE.Vector3(-38, 12, 24));
+  const csmTargets = useMemo(
+    () => [new THREE.Object3D(), new THREE.Object3D(), new THREE.Object3D()],
+    []
+  );
+  const curSunOffset = useRef(new THREE.Vector3(-42, 13, 26));
 
   const mistPlanes = useMemo(
     () =>
@@ -94,12 +107,15 @@ export const DuskAtmosphere: React.FC = () => {
   }, [scene, timePhase, activeEnv]);
 
   useEffect(() => {
-    scene.add(keyTarget);
-    if (keyLightRef.current) keyLightRef.current.target = keyTarget;
+    const refs = [csm0Ref.current, csm1Ref.current, csm2Ref.current];
+    csmTargets.forEach((tgt, i) => {
+      scene.add(tgt);
+      if (refs[i]) refs[i]!.target = tgt;
+    });
     return () => {
-      scene.remove(keyTarget);
+      csmTargets.forEach((tgt) => scene.remove(tgt));
     };
-  }, [scene, keyTarget]);
+  }, [scene, csmTargets]);
 
   useFrame((_, rawDt) => {
     const dt = Math.min(0.05, rawDt);
@@ -110,6 +126,8 @@ export const DuskAtmosphere: React.FC = () => {
     const stormDim = event === 'power_outage' ? 0.65 : 1.0;
 
     curSunOffset.current.lerp(p.sunOffset, k);
+    sharedSunDir.copy(curSunOffset.current).normalize();
+
     scene.environmentIntensity += (p.envInt * stormDim - scene.environmentIntensity) * k;
     scene.backgroundIntensity += (p.bgInt * (event === 'route66_storm' ? 0.72 : 1.0) - scene.backgroundIntensity) * k;
 
@@ -125,20 +143,26 @@ export const DuskAtmosphere: React.FC = () => {
       hemiRef.current.intensity += (p.hemiInt * stormDim - hemiRef.current.intensity) * k;
     }
 
-    const snap = 0.25;
-    const sx = Math.round(inputState.playerPos.x / snap) * snap;
-    const sz = Math.round(inputState.playerPos.z / snap) * snap;
-    keyTarget.position.set(sx, 0, sz);
-    keyTarget.updateMatrixWorld();
+    const lights = [csm0Ref.current, csm1Ref.current, csm2Ref.current];
+    for (let i = 0; i < 3; i++) {
+      const snap = CSM_SNAPS[i];
+      const sx = Math.round(inputState.playerPos.x / snap) * snap;
+      const sz = Math.round(inputState.playerPos.z / snap) * snap;
+      const tgt = csmTargets[i];
+      tgt.position.set(sx, 0, sz);
+      tgt.updateMatrixWorld();
 
-    if (keyLightRef.current) {
-      keyLightRef.current.position.set(
-        sx + curSunOffset.current.x,
-        curSunOffset.current.y,
-        sz + curSunOffset.current.z
-      );
-      keyLightRef.current.color.lerp(p.sunColor, k);
-      keyLightRef.current.intensity += (p.sunInt * stormDim - keyLightRef.current.intensity) * k;
+      const light = lights[i];
+      if (light) {
+        const distMult = i === 2 ? 1.85 : i === 1 ? 1.25 : 0.85;
+        light.position.set(
+          sx + curSunOffset.current.x * distMult,
+          curSunOffset.current.y * distMult,
+          sz + curSunOffset.current.z * distMult
+        );
+        light.color.lerp(p.sunColor, k);
+        light.intensity += (p.sunInt * CSM_WEIGHTS[i] * stormDim - light.intensity) * k;
+      }
     }
 
     if (mistGroupRef.current) {
@@ -157,22 +181,58 @@ export const DuskAtmosphere: React.FC = () => {
 
       <hemisphereLight ref={hemiRef} args={['#7d8ca3', '#3a3128', 0.38]} />
 
-      {/* One strong low dusk sun casting crisp texel-snapped soft shadows */}
+      {/* Cascade 0: Near Hero Tier (±11m @ 2048px -> ~1.07cm/texel razor-crisp shadows!) */}
       <directionalLight
-        ref={keyLightRef}
-        position={[-38, 12, 24]}
-        intensity={2.85}
+        ref={csm0Ref}
+        position={[-36, 11, 22]}
+        intensity={2.75 * CSM_WEIGHTS[0]}
         color="#ffba80"
         castShadow
         shadow-mapSize={[2048, 2048]}
-        shadow-bias={-0.0004}
-        shadow-normalBias={0.03}
-        shadow-camera-left={-38}
-        shadow-camera-right={38}
-        shadow-camera-top={34}
-        shadow-camera-bottom={-34}
+        shadow-bias={-0.00025}
+        shadow-normalBias={0.018}
+        shadow-camera-left={-11}
+        shadow-camera-right={11}
+        shadow-camera-top={11}
+        shadow-camera-bottom={-11}
         shadow-camera-near={2}
-        shadow-camera-far={130}
+        shadow-camera-far={90}
+      />
+
+      {/* Cascade 1: Mid Courtyard Tier (±34m @ 1024px) */}
+      <directionalLight
+        ref={csm1Ref}
+        position={[-52, 16, 32]}
+        intensity={2.75 * CSM_WEIGHTS[1]}
+        color="#ffba80"
+        castShadow
+        shadow-mapSize={[1024, 1024]}
+        shadow-bias={-0.0005}
+        shadow-normalBias={0.04}
+        shadow-camera-left={-34}
+        shadow-camera-right={34}
+        shadow-camera-top={30}
+        shadow-camera-bottom={-30}
+        shadow-camera-near={4}
+        shadow-camera-far={135}
+      />
+
+      {/* Cascade 2: Far Horizon Tier (±92m @ 512px for lean VRAM + crisp silhouettes) */}
+      <directionalLight
+        ref={csm2Ref}
+        position={[-78, 24, 48]}
+        intensity={2.75 * CSM_WEIGHTS[2]}
+        color="#ffba80"
+        castShadow
+        shadow-mapSize={[512, 512]}
+        shadow-bias={-0.0008}
+        shadow-normalBias={0.08}
+        shadow-camera-left={-92}
+        shadow-camera-right={92}
+        shadow-camera-top={54}
+        shadow-camera-bottom={-54}
+        shadow-camera-near={8}
+        shadow-camera-far={220}
       />
 
       {/* Subtle distant low-lying ground mist (never obscures near hero) */}

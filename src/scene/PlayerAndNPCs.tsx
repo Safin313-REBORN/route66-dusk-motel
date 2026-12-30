@@ -14,6 +14,7 @@ import {
 } from '../core/InputState';
 import { useGameStore } from '../state/gameStore';
 import { RiggedCharacter, RigKind } from './RiggedCharacter';
+import { MotionBlurTrail } from './PerObjectMotionBlur';
 
 const WAITING_POS: Array<[number, number, number]> = [
   [-10.2, 0.1, -2.35], // Big Earl — clear of poles (-11.4, -7.8) and cars!
@@ -231,6 +232,11 @@ export const PlayerAndNPCs: React.FC = () => {
           tint="#344252"
           getSpeed={() => inputState.speed}
           getSprinting={() => inputState.isSprinting}
+        />
+        <MotionBlurTrail
+          kind="player"
+          color="#8c9fb3"
+          getSpeed={() => (inputState.isSprinting ? inputState.speed : 0)}
         />
       </group>
 

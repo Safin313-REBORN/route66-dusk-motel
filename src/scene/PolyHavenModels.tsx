@@ -1,6 +1,7 @@
 import React, { useMemo } from 'react';
 import { useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
+import { applyLeafTranslucency, sharedSunDir } from './AdvancedShaders';
 
 export type PHModelName =
   | 'street_lamp_01'
@@ -61,6 +62,7 @@ interface PropProps {
   scale?: number;
   castShadow?: boolean;
   receiveShadow?: boolean;
+  enableTranslucency?: boolean;
 }
 
 export const PHProp: React.FC<PropProps> = ({
@@ -70,6 +72,7 @@ export const PHProp: React.FC<PropProps> = ({
   scale = 1,
   castShadow = true,
   receiveShadow = true,
+  enableTranslucency = false,
 }) => {
   const { scene } = useGLTF(`/models/ph/${name}/${name}.gltf`);
 
@@ -83,13 +86,37 @@ export const PHProp: React.FC<PropProps> = ({
         const m = obj as THREE.Mesh;
         m.castShadow = castShadow;
         m.receiveShadow = receiveShadow;
+        if (
+          enableTranslucency &&
+          m.material &&
+          !Array.isArray(m.material) &&
+          (m.material as THREE.MeshStandardMaterial).isMeshStandardMaterial
+        ) {
+          const mat = (m.material as THREE.MeshStandardMaterial).clone();
+          const mName = (mat.name || '').toLowerCase();
+          const oName = (m.name || '').toLowerCase();
+          // Apply backlit subsurface scattering primarily to leaves/fronds/foliage
+          if (
+            mName.includes('leaf') ||
+            mName.includes('foliage') ||
+            mName.includes('shrub') ||
+            mName.includes('bush') ||
+            mName.includes('branch') ||
+            oName.includes('leaf') ||
+            oName.includes('foliage') ||
+            name.startsWith('shrub_')
+          ) {
+            applyLeafTranslucency(mat, sharedSunDir, '#e09a44', 0.62);
+          }
+          m.material = mat;
+        }
       }
     });
     const wrapper = new THREE.Group();
     c.position.y = offsetY;
     wrapper.add(c);
     return wrapper;
-  }, [scene, castShadow, receiveShadow]);
+  }, [scene, castShadow, receiveShadow, enableTranslucency, name]);
 
   return <primitive object={cloned} position={position} rotation={rotation} scale={scale} />;
 };

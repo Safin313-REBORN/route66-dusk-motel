@@ -2,6 +2,7 @@ import React, { useEffect, useMemo, useRef } from 'react';
 import { useFrame } from '@react-three/fiber';
 import * as THREE from 'three';
 import { inputState } from '../core/InputState';
+import { applyLeafTranslucency, sharedSunDir } from './AdvancedShaders';
 
 const GRASS_COUNT = 8500;
 const LEAF_COUNT = 520;
@@ -94,16 +95,20 @@ const GRASS_VERT = `
 `;
 
 const GRASS_FRAG = `
+  uniform vec3 uSunDir;
   varying float vH;
   varying float vTint;
 
   void main() {
-    // Muted realistic Route 66 dusk sage/olive with warm amber backlit tips (linear color space!)
+    // Muted realistic Route 66 dusk sage/olive with warm amber backlit subsurface tips!
     vec3 rootCol = vec3(0.022, 0.026, 0.014);
     vec3 midCol = mix(vec3(0.065, 0.072, 0.032), vec3(0.095, 0.075, 0.032), vTint);
     vec3 tipCol = mix(vec3(0.14, 0.115, 0.052), vec3(0.18, 0.11, 0.048), vTint);
     vec3 col = mix(rootCol, midCol, smoothstep(0.0, 0.55, vH));
     col = mix(col, tipCol, smoothstep(0.45, 1.0, vH));
+    // Backlit dusk sun scattering glow along upper blade tips
+    float sunGlow = pow(max(0.0001, vH), 2.2) * (0.28 + max(0.0, uSunDir.y) * 0.45);
+    col += vec3(0.24, 0.14, 0.048) * sunGlow;
     gl_FragColor = vec4(col, 1.0);
   }
 `;
@@ -126,9 +131,20 @@ export const WindGrassAndLeaves: React.FC = () => {
     () => ({
       uTime: { value: 0 },
       uPlayerPos: { value: new THREE.Vector3(-13, 0, -0.5) },
+      uSunDir: { value: sharedSunDir },
     }),
     []
   );
+
+  // Leaf Translucency / Subsurface Scattering material for the 520 falling autumn leaves
+  const leafMat = useMemo(() => {
+    const m = new THREE.MeshStandardMaterial({
+      roughness: 0.72,
+      metalness: 0.04,
+      side: THREE.DoubleSide,
+    });
+    return applyLeafTranslucency(m, sharedSunDir, '#e6a04e', 0.72);
+  }, []);
 
   const leaves = useMemo(() => {
     const x = new Float32Array(LEAF_COUNT);
@@ -218,8 +234,9 @@ export const WindGrassAndLeaves: React.FC = () => {
     return () => {
       bladeGeo.dispose();
       leafGeo.dispose();
+      leafMat.dispose();
     };
-  }, [bladeGeo, leafGeo]);
+  }, [bladeGeo, leafGeo, leafMat]);
 
   useFrame((_, rawDt) => {
     const dt = Math.min(0.05, rawDt);
@@ -284,10 +301,8 @@ export const WindGrassAndLeaves: React.FC = () => {
         />
       </instancedMesh>
 
-      {/* 520 Sculpted Tumbling 3D Falling Leaves */}
-      <instancedMesh ref={leafRef} args={[leafGeo, undefined, LEAF_COUNT]} frustumCulled={false}>
-        <meshStandardMaterial roughness={0.78} metalness={0.05} side={THREE.DoubleSide} />
-      </instancedMesh>
+      {/* 520 Sculpted Tumbling 3D Falling Leaves w/ Backlit Leaf Translucency SSS */}
+      <instancedMesh ref={leafRef} args={[leafGeo, leafMat, LEAF_COUNT]} frustumCulled={false} />
     </group>
   );
 };

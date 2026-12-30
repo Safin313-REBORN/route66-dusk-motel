@@ -25,6 +25,9 @@ import { ClassicSedan, FurnitureMesh } from './FurnitureAndProps';
 import { ScannedCar } from './ScannedCar';
 import { DuskLanterns } from './DuskLanterns';
 import { WindGrassAndLeaves } from './WindGrassAndLeaves';
+import { applyParallaxOcclusionMapping } from './AdvancedShaders';
+import { dynamicReflectionState, registerDynamicReflective } from './DynamicReflections';
+import { MotionBlurTrail } from './PerObjectMotionBlur';
 
 const GRASS_COUNT = 2200;
 
@@ -294,10 +297,12 @@ const MovingHighwayTraffic: React.FC<{ trafficBoost: boolean }> = ({ trafficBoos
   const car1Ref = useRef<THREE.Group>(null);
   const car2Ref = useRef<THREE.Group>(null);
   const car3Ref = useRef<THREE.Group>(null);
+  const speedMultRef = useRef(1.0);
 
   useFrame(() => {
     const t = inputState.simTime;
     const speedMult = trafficBoost ? 1.3 : 1.0;
+    speedMultRef.current = speedMult;
     if (car1Ref.current) car1Ref.current.position.x = -80 + ((t * 14 * speedMult) % 160);
     if (car2Ref.current) car2Ref.current.position.x = 80 - ((t * 12.5 * speedMult + 42) % 160);
     if (car3Ref.current) car3Ref.current.position.x = -80 + ((t * 16.5 * speedMult + 95) % 160);
@@ -306,13 +311,22 @@ const MovingHighwayTraffic: React.FC<{ trafficBoost: boolean }> = ({ trafficBoos
   return (
     <group>
       <group ref={car1Ref} position={[-20, 0, 21.8]}>
-        <ClassicSedan color="#4b5864" position={[0, 0, 0]} rotationY={Math.PI / 2} headlightsOn />
+        <group rotation={[0, Math.PI / 2, 0]}>
+          <ClassicSedan color="#4b5864" position={[0, 0, 0]} headlightsOn />
+          <MotionBlurTrail kind="car" color="#7d8f9e" getSpeed={() => 14 * speedMultRef.current} />
+        </group>
       </group>
       <group ref={car2Ref} position={[25, 0, 26.2]}>
-        <ClassicSedan color="#6e3e36" position={[0, 0, 0]} rotationY={-Math.PI / 2} headlightsOn />
+        <group rotation={[0, -Math.PI / 2, 0]}>
+          <ClassicSedan color="#6e3e36" position={[0, 0, 0]} headlightsOn />
+          <MotionBlurTrail kind="car" color="#96635c" getSpeed={() => 12.5 * speedMultRef.current} />
+        </group>
       </group>
       <group ref={car3Ref} position={[-55, 0, 21.8]}>
-        <ClassicSedan color="#353942" position={[0, 0, 0]} rotationY={Math.PI / 2} headlightsOn />
+        <group rotation={[0, Math.PI / 2, 0]}>
+          <ClassicSedan color="#353942" position={[0, 0, 0]} headlightsOn />
+          <MotionBlurTrail kind="car" color="#68707d" getSpeed={() => 16.5 * speedMultRef.current} />
+        </group>
       </group>
     </group>
   );
@@ -332,6 +346,20 @@ const MotelRoomUnit: React.FC<{
   const exteriorTex = useMemo(() => getPBRSet('stucco', 1, 1), []);
   const woodTex = useMemo(() => getPBRSet('planks', 1, 2), []);
   const cobwebTex = useMemo(() => getCobwebTexture(), []);
+
+  // POM depth material for Room 01-06 interior plaster/brick/wood walls
+  const roomWallPomMat = useMemo(() => {
+    const m = new THREE.MeshStandardMaterial({
+      map: wallTex.map,
+      normalMap: wallTex.normalMap,
+      roughnessMap: wallTex.roughnessMap,
+      color: new THREE.Color(wallDef.tint),
+      roughness: 0.88,
+    });
+    return applyParallaxOcclusionMapping(m, wallTex.aoMap, 0.028, 10);
+  }, [wallTex, wallDef.tint]);
+
+  useEffect(() => () => roomWallPomMat.dispose(), [roomWallPomMat]);
   const plaqueTex = useMemo(
     () =>
       makeTextSignTexture(
@@ -378,16 +406,9 @@ const MotelRoomUnit: React.FC<{
         />
       </mesh>
 
-      {/* Back North Wall (oversized 5.1m width to eliminate corner sky slits!) */}
-      <mesh position={[0, 1.6, -3.2]} castShadow receiveShadow>
+      {/* Back North Wall (oversized 5.1m width to eliminate corner sky slits!) w/ POM depth */}
+      <mesh position={[0, 1.6, -3.2]} material={roomWallPomMat} castShadow receiveShadow>
         <boxGeometry args={[5.1, 3.2, 0.28]} />
-        <meshStandardMaterial
-          map={wallTex.map}
-          normalMap={wallTex.normalMap}
-          roughnessMap={wallTex.roughnessMap}
-          color={wallDef.tint}
-          roughness={0.88}
-        />
       </mesh>
       {/* Interior baseboard molding along back & side walls */}
       <mesh position={[0, 0.14, -3.05]}>
@@ -396,14 +417,12 @@ const MotelRoomUnit: React.FC<{
       </mesh>
 
       {/* West Interior Partition */}
-      <mesh position={[-2.4, 1.6, 0]} castShadow receiveShadow>
+      <mesh position={[-2.4, 1.6, 0]} material={roomWallPomMat} castShadow receiveShadow>
         <boxGeometry args={[0.24, 3.2, 6.6]} />
-        <meshStandardMaterial map={wallTex.map} normalMap={wallTex.normalMap} color={wallDef.tint} roughness={0.9} />
       </mesh>
       {/* East Interior Partition closing corner seam tightly! */}
-      <mesh position={[2.4, 1.6, 0]} castShadow receiveShadow>
+      <mesh position={[2.4, 1.6, 0]} material={roomWallPomMat} castShadow receiveShadow>
         <boxGeometry args={[0.24, 3.2, 6.6]} />
-        <meshStandardMaterial map={wallTex.map} normalMap={wallTex.normalMap} color={wallDef.tint} roughness={0.9} />
       </mesh>
 
       {/* Front South Exterior Wall (independent weathered stucco!) */}
@@ -605,6 +624,70 @@ export const Route66World: React.FC = () => {
 
   const outage = activeEvent === 'power_outage';
 
+  // Upgrade #2: POM-enhanced PBR materials for high-screen-area courtyard ground, walkway & stucco
+  const courtyardAsphaltPom = useMemo(() => {
+    const m = new THREE.MeshStandardMaterial({
+      map: asphalt.map,
+      normalMap: asphalt.normalMap,
+      normalScale: new THREE.Vector2(1.35, 1.35),
+      roughnessMap: asphalt.roughnessMap,
+      color: new THREE.Color('#4f5256'),
+      roughness: 0.62,
+    });
+    return applyParallaxOcclusionMapping(m, asphalt.aoMap, 0.042, 10);
+  }, [asphalt]);
+
+  const walkwayConcretePom = useMemo(() => {
+    const m = new THREE.MeshStandardMaterial({
+      map: concrete.map,
+      normalMap: concrete.normalMap,
+      normalScale: new THREE.Vector2(1.25, 1.25),
+      roughnessMap: concrete.roughnessMap,
+      color: new THREE.Color('#787166'),
+      roughness: 0.86,
+    });
+    return applyParallaxOcclusionMapping(m, concrete.aoMap, 0.032, 10);
+  }, [concrete]);
+
+  const motelStuccoPom = useMemo(() => {
+    const m = new THREE.MeshStandardMaterial({
+      map: stucco.map,
+      normalMap: stucco.normalMap,
+      roughnessMap: stucco.roughnessMap,
+      color: new THREE.Color('#928674'),
+      roughness: 0.91,
+    });
+    return applyParallaxOcclusionMapping(m, stucco.aoMap, 0.032, 10);
+  }, [stucco]);
+
+  // Upgrade #1: Dynamic CubeCamera-reflective storefront dark glass
+  const storefrontGlassMat = useMemo(() => {
+    return new THREE.MeshStandardMaterial({
+      color: new THREE.Color('#0d1218'),
+      emissive: new THREE.Color('#423020'),
+      emissiveIntensity: 0.07,
+      roughness: 0.05,
+      metalness: 0.94,
+      envMap: dynamicReflectionState.envMap,
+      envMapIntensity: 1.65,
+    });
+  }, []);
+
+  useEffect(() => {
+    storefrontGlassMat.emissiveIntensity = outage ? 0.02 : 0.08;
+  }, [storefrontGlassMat, outage]);
+
+  useEffect(() => {
+    const unsubGlass = registerDynamicReflective(storefrontGlassMat);
+    return () => {
+      unsubGlass();
+      courtyardAsphaltPom.dispose();
+      walkwayConcretePom.dispose();
+      motelStuccoPom.dispose();
+      storefrontGlassMat.dispose();
+    };
+  }, [courtyardAsphaltPom, walkwayConcretePom, motelStuccoPom, storefrontGlassMat]);
+
   return (
     <group>
       {/* Vast Desert Ground */}
@@ -629,17 +712,9 @@ export const Route66World: React.FC = () => {
       </mesh>
       <HighwayPowerLines />
 
-      {/* Motel Courtyard Asphalt Apron (boosted PBR normal micro-relief!) */}
-      <mesh position={[2, 0.008, 7]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+      {/* Motel Courtyard Asphalt Apron w/ 10-step Parallax Occlusion Mapping (POM) */}
+      <mesh position={[2, 0.008, 7]} rotation={[-Math.PI / 2, 0, 0]} material={courtyardAsphaltPom} receiveShadow>
         <planeGeometry args={[48, 22]} />
-        <meshStandardMaterial
-          map={asphalt.map}
-          normalMap={asphalt.normalMap}
-          normalScale={new THREE.Vector2(1.25, 1.25)}
-          roughnessMap={asphalt.roughnessMap}
-          color="#4f5256"
-          roughness={0.62}
-        />
       </mesh>
       {/* Flush Manhole Cover in Courtyard */}
       <PHProp name="water_manhole_cover" position={[-4.5, 0.015, 8.8]} scale={1.1} castShadow={false} />
@@ -656,16 +731,9 @@ export const Route66World: React.FC = () => {
         </mesh>
       ))}
 
-      {/* Covered Concrete Walkway along Reception & Rooms 1..6 (crisp PBR relief!) */}
-      <mesh position={[2.2, 0.05, -2.5]} receiveShadow>
+      {/* Covered Concrete Walkway along Reception & Rooms 1..6 w/ POM depth */}
+      <mesh position={[2.2, 0.05, -2.5]} material={walkwayConcretePom} receiveShadow>
         <boxGeometry args={[41.5, 0.1, 3.6]} />
-        <meshStandardMaterial
-          map={concrete.map}
-          normalMap={concrete.normalMap}
-          normalScale={new THREE.Vector2(1.2, 1.2)}
-          color="#787166"
-          roughness={0.86}
-        />
       </mesh>
 
       {/* Continuous Motel Roofline, Corrugated Fascia & Steel Posts */}
@@ -697,36 +765,29 @@ export const Route66World: React.FC = () => {
           <boxGeometry args={[9.2, 0.08, 6.4]} />
           <meshStandardMaterial map={woodPBR.map} normalMap={woodPBR.normalMap} color="#7c5b40" roughness={0.72} />
         </mesh>
-        <mesh position={[0, 1.6, -3.2]} castShadow receiveShadow>
+        <mesh position={[0, 1.6, -3.2]} material={motelStuccoPom} castShadow receiveShadow>
           <boxGeometry args={[9.2, 3.2, 0.24]} />
-          <meshStandardMaterial map={stucco.map} normalMap={stucco.normalMap} color="#9c8f7a" roughness={0.9} />
         </mesh>
-        <mesh position={[-4.55, 1.6, 0]} castShadow receiveShadow>
+        <mesh position={[-4.55, 1.6, 0]} material={motelStuccoPom} castShadow receiveShadow>
           <boxGeometry args={[0.28, 3.2, 6.6]} />
-          <meshStandardMaterial map={stucco.map} normalMap={stucco.normalMap} color="#8f8370" roughness={0.9} />
         </mesh>
-        <mesh position={[4.55, 1.6, 0]} castShadow receiveShadow>
+        <mesh position={[4.55, 1.6, 0]} material={motelStuccoPom} castShadow receiveShadow>
           <boxGeometry args={[0.24, 3.2, 6.6]} />
-          <meshStandardMaterial map={stucco.map} color="#847868" roughness={0.9} />
         </mesh>
-        <mesh position={[-2.9, 1.6, 3.2]} castShadow>
+        <mesh position={[-2.9, 1.6, 3.2]} material={motelStuccoPom} castShadow>
           <boxGeometry args={[3.4, 3.2, 0.24]} />
-          <meshStandardMaterial map={stucco.map} normalMap={stucco.normalMap} color="#8c8070" roughness={0.92} />
         </mesh>
-        <mesh position={[2.9, 1.6, 3.2]} castShadow>
+        <mesh position={[2.9, 1.6, 3.2]} material={motelStuccoPom} castShadow>
           <boxGeometry args={[3.4, 3.2, 0.24]} />
-          <meshStandardMaterial map={stucco.map} normalMap={stucco.normalMap} color="#8c8070" roughness={0.92} />
         </mesh>
-        <mesh position={[0, 2.75, 3.2]} castShadow>
+        <mesh position={[0, 2.75, 3.2]} material={motelStuccoPom} castShadow>
           <boxGeometry args={[2.5, 0.9, 0.26]} />
-          <meshStandardMaterial map={stucco.map} color="#837768" roughness={0.92} />
         </mesh>
-        {/* Storefront reflective dark glass with mullions */}
+        {/* Storefront reflective dark glass w/ live CubeCamera reflections & mullions */}
         {[-2.9, 2.9].map((wx, i) => (
           <group key={i} position={[wx, 1.45, 3.34]}>
-            <mesh>
+            <mesh material={storefrontGlassMat}>
               <boxGeometry args={[2.2, 1.45, 0.06]} />
-              <meshStandardMaterial color="#0d1218" emissive="#423020" emissiveIntensity={outage ? 0.02 : 0.07} roughness={0.07} metalness={0.92} />
             </mesh>
             <mesh position={[0, 0, 0.04]}>
               <boxGeometry args={[0.06, 1.48, 0.04]} />
@@ -1025,16 +1086,16 @@ export const Route66World: React.FC = () => {
         </mesh>
       </group>
 
-      {/* Photoscanned Desert Trees (quiver_tree_02 + dead_quiver_trunk) — framed right into Title & Courtyard edges! */}
-      <PHProp name="quiver_tree_02" position={[-22.2, 0, 4.8]} scale={1.18} rotation={[0, 0.4, 0]} />
-      <PHProp name="quiver_tree_02" position={[-26.5, 0, 2.5]} scale={1.15} rotation={[0, 0.4, 0]} />
-      <PHProp name="quiver_tree_02" position={[-30.5, 0, -9.5]} scale={1.32} rotation={[0, 2.1, 0]} />
-      <PHProp name="quiver_tree_02" position={[22.8, 0, 5.2]} scale={1.2} rotation={[0, 1.3, 0]} />
-      <PHProp name="quiver_tree_02" position={[26.8, 0, 3.5]} scale={1.22} rotation={[0, 1.3, 0]} />
-      <PHProp name="quiver_tree_02" position={[31.5, 0, -8.5]} scale={1.08} rotation={[0, 3.0, 0]} />
-      <PHProp name="quiver_tree_02" position={[-12.0, 0, -15.5]} scale={1.25} rotation={[0, 0.9, 0]} />
-      <PHProp name="quiver_tree_02" position={[11.0, 0, -16.0]} scale={1.18} rotation={[0, 2.5, 0]} />
-      <PHProp name="quiver_tree_02" position={[-50.0, 0, 14.5]} scale={1.12} rotation={[0, 1.7, 0]} />
+      {/* Photoscanned Desert Trees (quiver_tree_02 + dead_quiver_trunk) w/ Leaf Translucency SSS! */}
+      <PHProp name="quiver_tree_02" position={[-22.2, 0, 4.8]} scale={1.18} rotation={[0, 0.4, 0]} enableTranslucency />
+      <PHProp name="quiver_tree_02" position={[-26.5, 0, 2.5]} scale={1.15} rotation={[0, 0.4, 0]} enableTranslucency />
+      <PHProp name="quiver_tree_02" position={[-30.5, 0, -9.5]} scale={1.32} rotation={[0, 2.1, 0]} enableTranslucency />
+      <PHProp name="quiver_tree_02" position={[22.8, 0, 5.2]} scale={1.2} rotation={[0, 1.3, 0]} enableTranslucency />
+      <PHProp name="quiver_tree_02" position={[26.8, 0, 3.5]} scale={1.22} rotation={[0, 1.3, 0]} enableTranslucency />
+      <PHProp name="quiver_tree_02" position={[31.5, 0, -8.5]} scale={1.08} rotation={[0, 3.0, 0]} enableTranslucency />
+      <PHProp name="quiver_tree_02" position={[-12.0, 0, -15.5]} scale={1.25} rotation={[0, 0.9, 0]} enableTranslucency />
+      <PHProp name="quiver_tree_02" position={[11.0, 0, -16.0]} scale={1.18} rotation={[0, 2.5, 0]} enableTranslucency />
+      <PHProp name="quiver_tree_02" position={[-50.0, 0, 14.5]} scale={1.12} rotation={[0, 1.7, 0]} enableTranslucency />
       <PHProp name="dead_quiver_trunk" position={[-22.5, 0, -11.5]} scale={1.05} rotation={[0, 0.8, 0]} />
       <PHProp name="dead_tree_trunk" position={[-33, 0, -10]} scale={1.1} rotation={[0, 0.5, 0]} />
       <PHProp name="dead_tree_trunk" position={[34, 0, -11]} scale={1.0} rotation={[0, 2.1, 0]} />
@@ -1050,15 +1111,15 @@ export const Route66World: React.FC = () => {
       <PHProp name="boulder_01" position={[-28, 0, 15.5]} scale={1.35} />
       <PHProp name="boulder_01" position={[29, 0, -2.5]} scale={1.65} rotation={[0, 1.2, 0]} />
 
-      {/* Photoscanned Desert Shrubs (shrub_02, shrub_03, shrub_04) */}
-      <PHProp name="shrub_02" position={[-25, 0, 14.5]} scale={1.25} />
-      <PHProp name="shrub_02" position={[26.5, 0, 14.5]} scale={1.15} />
-      <PHProp name="shrub_02" position={[-25, 0, -6.5]} scale={1.4} />
-      <PHProp name="shrub_02" position={[26.5, 0, -8.0]} scale={1.3} />
-      <PHProp name="shrub_03" position={[-23.5, 0, 10.5]} scale={1.1} rotation={[0, 0.6, 0]} />
-      <PHProp name="shrub_03" position={[25.0, 0, 9.5]} scale={1.2} rotation={[0, 1.8, 0]} />
-      <PHProp name="shrub_04" position={[-26.0, 0, 6.2]} scale={1.15} rotation={[0, 2.2, 0]} />
-      <PHProp name="shrub_04" position={[25.5, 0, -0.5]} scale={1.1} rotation={[0, 0.9, 0]} />
+      {/* Photoscanned Desert Shrubs (shrub_02, shrub_03, shrub_04) w/ Leaf Translucency SSS! */}
+      <PHProp name="shrub_02" position={[-25, 0, 14.5]} scale={1.25} enableTranslucency />
+      <PHProp name="shrub_02" position={[26.5, 0, 14.5]} scale={1.15} enableTranslucency />
+      <PHProp name="shrub_02" position={[-25, 0, -6.5]} scale={1.4} enableTranslucency />
+      <PHProp name="shrub_02" position={[26.5, 0, -8.0]} scale={1.3} enableTranslucency />
+      <PHProp name="shrub_03" position={[-23.5, 0, 10.5]} scale={1.1} rotation={[0, 0.6, 0]} enableTranslucency />
+      <PHProp name="shrub_03" position={[25.0, 0, 9.5]} scale={1.2} rotation={[0, 1.8, 0]} enableTranslucency />
+      <PHProp name="shrub_04" position={[-26.0, 0, 6.2]} scale={1.15} rotation={[0, 2.2, 0]} enableTranslucency />
+      <PHProp name="shrub_04" position={[25.5, 0, -0.5]} scale={1.1} rotation={[0, 0.9, 0]} enableTranslucency />
 
       <DuskLanterns />
       <WindGrassAndLeaves />

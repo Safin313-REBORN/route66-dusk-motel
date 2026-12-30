@@ -5,6 +5,7 @@ import * as THREE from 'three';
 import { useGameStore } from '../state/gameStore';
 import { inputState } from '../core/InputState';
 import { PUDDLE_MASK_URL, PUDDLE_ROUGHNESS_URL } from '../core/PBRTextures';
+import { RippleSimulation, rippleSimState } from './RippleSimulation';
 
 const MAX_DROPS = 2200;
 const SPLASH_POOL = 36;
@@ -233,6 +234,9 @@ export const RainAndPuddles: React.FC = () => {
 
   return (
     <group>
+      {/* Real-time 64x64 2D Shallow-Water Ripple Solver feeding MeshReflector normalMap */}
+      <RippleSimulation />
+
       {/* Wet Reflective Puddle Overlay (#17 After the Rain: mirrors sky, lanterns, cars & running character!) */}
       <mesh position={[2, 0.014, 12]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[92, 34]} />
@@ -245,6 +249,8 @@ export const RainAndPuddles: React.FC = () => {
           depthScale={0.5}
           roughness={1.0}
           roughnessMap={roughTex}
+          normalMap={rippleSimState.normalTex}
+          normalScale={new THREE.Vector2(0.42, 0.42)}
           alphaMap={maskTex}
           transparent
           opacity={weather === 'drizzle' ? 0.36 : 0.54}

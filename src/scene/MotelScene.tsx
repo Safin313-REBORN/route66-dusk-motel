@@ -3,10 +3,12 @@ import { Canvas } from '@react-three/fiber';
 import { SoftShadows } from '@react-three/drei';
 import * as THREE from 'three';
 import { DuskAtmosphere } from './DuskAtmosphere';
+import { DynamicReflections } from './DynamicReflections';
 import { RainAndPuddles } from './RainAndPuddles';
 import { Route66World } from './Route66World';
 import { PlayerAndNPCs } from './PlayerAndNPCs';
 import { IntroCinematic } from './IntroCinematic';
+import { VolumetricAtmosphereFX } from './VolumetricAtmosphereFX';
 import { PostFX } from './PostFX';
 
 interface EBState {
@@ -52,7 +54,9 @@ export const MotelScene: React.FC = () => {
           <SoftShadows size={24} samples={12} focus={0.5} />
           <Suspense fallback={null}>
             <DuskAtmosphere />
+            <DynamicReflections />
             <Route66World />
+            <VolumetricAtmosphereFX />
             <RainAndPuddles />
             <PlayerAndNPCs />
             <IntroCinematic />

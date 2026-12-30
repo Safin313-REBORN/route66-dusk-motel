@@ -215,26 +215,27 @@ export const RiggedCharacter: React.FC<{
   useFrame(({ clock }, rawDt) => {
     const dt = Math.min(0.05, rawDt);
 
-    // Relaxed natural standing idle pose for Elena Vance (michelle.glb) from native upright bind pose
+    // Relaxed natural standing idle pose for Elena Vance (michelle.glb)
+    // Root node "Character" has +90° X rotation, so Mixamo arms lower along local +X (not Z!)
     if (kind === 'michelle' && michelleBones) {
       const t = clock.elapsedTime + phaseOffset;
       if (michelleBones.leftArm) {
-        _e.set(0.08, 0.0, -1.25 + Math.sin(t * 1.1) * 0.025);
+        _e.set(1.34 + Math.sin(t * 1.1) * 0.025, 0.0, 0.06);
         _q.setFromEuler(_e);
         michelleBones.leftArm.quaternion.copy(michelleBones.baseLA).multiply(_q);
       }
       if (michelleBones.rightArm) {
-        _e.set(0.08, 0.0, 1.25 - Math.sin(t * 1.1) * 0.025);
+        _e.set(1.34 - Math.sin(t * 1.1) * 0.025, 0.0, -0.06);
         _q.setFromEuler(_e);
         michelleBones.rightArm.quaternion.copy(michelleBones.baseRA).multiply(_q);
       }
       if (michelleBones.leftForeArm) {
-        _e.set(0.0, 0.0, 0.14);
+        _e.set(0.0, 0.0, 0.16);
         _q.setFromEuler(_e);
         michelleBones.leftForeArm.quaternion.copy(michelleBones.baseLFA).multiply(_q);
       }
       if (michelleBones.rightForeArm) {
-        _e.set(0.0, 0.0, -0.14);
+        _e.set(0.0, 0.0, 0.16);
         _q.setFromEuler(_e);
         michelleBones.rightForeArm.quaternion.copy(michelleBones.baseRFA).multiply(_q);
       }

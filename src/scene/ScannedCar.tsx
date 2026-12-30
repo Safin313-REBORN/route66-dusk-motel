@@ -1,37 +1,31 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import { useGLTF } from '@react-three/drei';
 import * as THREE from 'three';
 import { getContactShadowTexture } from '../core/PBRTextures';
-
-import { DRACOLoader } from 'three/examples/jsm/loaders/DRACOLoader.js';
+import { createClearcoatFlakeMaterial } from './AdvancedShaders';
+import { dynamicReflectionState, registerDynamicReflective } from './DynamicReflections';
 
 const CAR_URL = '/models/ferrari_hero.glb';
 const DRACO_PATH = '/draco/';
 
-// Explicit local Draco decoder callback so zero external gstatic.com requests are made!
-const configureLocalDraco = (loader: unknown) => {
-  const gltfLoader = loader as { setDRACOLoader?: (d: DRACOLoader) => void };
-  if (gltfLoader.setDRACOLoader) {
-    const draco = new DRACOLoader();
-    draco.setDecoderPath(DRACO_PATH);
-    gltfLoader.setDRACOLoader(draco);
-  }
-};
+// Route ALL Drei useGLTF Draco decoding strictly through local /draco/ (zero gstatic.com requests!)
+useGLTF.setDecoderPath(DRACO_PATH);
 
 /**
  * Detailed 51-mesh multi-material sports coupe decoded locally via /draco/.
  * Normalizes length to 4.55m, grounds tires cleanly at y = 0, hides/neutralizes brand emblems,
- * applies muted dusk metallic paint, and lays Contact Shade beneath all 4 tires.
+ * applies Clearcoat Metallic Flake Paint reflecting the live CubeCamera courtyard,
+ * and lays Contact Shade beneath all 4 tires.
  */
 export const ScannedCar: React.FC<{
   color?: string;
   position: [number, number, number];
   rotationY?: number;
 }> = ({ color = '#6a2226', position, rotationY = 0 }) => {
-  const { scene } = useGLTF(CAR_URL, false, false, configureLocalDraco);
+  const { scene } = useGLTF(CAR_URL, DRACO_PATH);
   const shadowTex = useMemo(() => getContactShadowTexture(), []);
 
-  const carObj = useMemo(() => {
+  const { carObj, flakeMats } = useMemo(() => {
     const c = scene.clone(true);
     c.updateMatrixWorld(true);
 
@@ -51,8 +45,8 @@ export const ScannedCar: React.FC<{
     c.position.z -= center.z;
     c.position.y -= b1.min.y;
 
-    const paintCol = new THREE.Color(color);
     const darkMetal = new THREE.Color('#2a2e34');
+    const createdFlakeMats: THREE.MeshPhysicalMaterial[] = [];
 
     c.traverse((obj) => {
       const n = (obj.name || '').toLowerCase();
@@ -67,26 +61,44 @@ export const ScannedCar: React.FC<{
 
         const matRaw = mesh.material;
         if (matRaw && !Array.isArray(matRaw) && (matRaw as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
-          const mat = (matRaw as THREE.MeshStandardMaterial).clone();
-          const mName = (mat.name || '').toLowerCase();
+          const mName = ((matRaw as THREE.MeshStandardMaterial).name || '').toLowerCase();
           if (mName.includes('body_color')) {
-            mat.color.copy(paintCol);
-            mat.metalness = 0.72;
-            mat.roughness = 0.28;
-          } else if (mName.includes('ferrari_yellow') || mName.includes('dodgerblue')) {
-            mat.color.copy(darkMetal);
-            mat.metalness = 0.8;
-            mat.roughness = 0.35;
+            const flakeMat = createClearcoatFlakeMaterial(color, dynamicReflectionState.envMap, {
+              metalness: 0.78,
+              roughness: 0.24,
+              flakeScale: 115.0,
+              flakeStrength: 0.2,
+            });
+            createdFlakeMats.push(flakeMat);
+            mesh.material = flakeMat;
+          } else {
+            const mat = (matRaw as THREE.MeshStandardMaterial).clone();
+            if (mName.includes('ferrari_yellow') || mName.includes('dodgerblue')) {
+              mat.color.copy(darkMetal);
+              mat.metalness = 0.8;
+              mat.roughness = 0.35;
+            } else if (mName.includes('glass') || mName.includes('chrome')) {
+              mat.envMap = dynamicReflectionState.envMap;
+              mat.envMapIntensity = 1.5;
+              createdFlakeMats.push(mat as unknown as THREE.MeshPhysicalMaterial);
+            }
+            mesh.material = mat;
           }
-          mesh.material = mat;
         }
       }
     });
 
     const wrap = new THREE.Group();
     wrap.add(c);
-    return wrap;
+    return { carObj: wrap, flakeMats: createdFlakeMats };
   }, [scene, color]);
+
+  useEffect(() => {
+    const unsubs = flakeMats.map((m) => registerDynamicReflective(m));
+    return () => {
+      unsubs.forEach((u) => u());
+    };
+  }, [flakeMats]);
 
   return (
     <group position={position} rotation={[0, rotationY, 0]}>
