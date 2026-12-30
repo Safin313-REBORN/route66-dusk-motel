@@ -4,10 +4,9 @@ import * as THREE from 'three';
 import { useGameStore } from '../state/gameStore';
 
 /**
- * Shared live CubeCamera reflection state & subscriber registry.
- * Ping-pongs two 128px WebGLCubeRenderTargets so reflective cars/glass NEVER
- * trigger WebGL framebuffer feedback-loop warnings while reflecting the real
- * dusk sky, neon motel sign, moving highway headlights, and flickering lanterns.
+ * Zero-lag CubeCamera reflection probe:
+ * Captures ONCE on warm-up (frame 4) and ONLY when `timePhase` changes (DAY/DUSK/NIGHT).
+ * Zero periodic 6-face re-renders during gameplay — locked 60 FPS!
  */
 export const dynamicReflectionState: {
   envMap: THREE.Texture | null;
@@ -33,64 +32,36 @@ export function registerDynamicReflective(
 export const DynamicReflections: React.FC = () => {
   const { gl, scene } = useThree();
   const timePhase = useGameStore((s) => s.timePhase);
-  const timerRef = useRef(0);
   const framesRef = useRef(0);
-  const capturedOnceRef = useRef(false);
-  const flipRef = useRef(0);
-  const prevPhaseRef = useRef(timePhase);
+  const capturedPhaseRef = useRef<string | null>(null);
 
-  const { rtA, rtB, camA, camB } = useMemo(() => {
-    const opts: THREE.RenderTargetOptions = {
+  const { rt, cam } = useMemo(() => {
+    const r = new THREE.WebGLCubeRenderTarget(64, {
       type: THREE.HalfFloatType,
       generateMipmaps: true,
       minFilter: THREE.LinearMipmapLinearFilter,
       magFilter: THREE.LinearFilter,
-    };
-    const a = new THREE.WebGLCubeRenderTarget(128, opts);
-    const b = new THREE.WebGLCubeRenderTarget(128, opts);
-    const ca = new THREE.CubeCamera(0.5, 160, a);
-    const cb = new THREE.CubeCamera(0.5, 160, b);
-    // Open courtyard sightline capturing dusk sky, neon motel sign, lanterns & highway
-    ca.position.set(2.0, 1.85, 5.2);
-    cb.position.set(2.0, 1.85, 5.2);
-    return { rtA: a, rtB: b, camA: ca, camB: cb };
+    });
+    const c = new THREE.CubeCamera(0.5, 160, r);
+    c.position.set(2.0, 2.0, 5.5);
+    return { rt: r, cam: c };
   }, []);
 
   useEffect(() => {
-    scene.add(camA);
-    scene.add(camB);
+    scene.add(cam);
     return () => {
-      scene.remove(camA);
-      scene.remove(camB);
-      rtA.dispose();
-      rtB.dispose();
+      scene.remove(cam);
+      rt.dispose();
       dynamicReflectionState.envMap = null;
     };
-  }, [scene, camA, camB, rtA, rtB]);
+  }, [scene, cam, rt]);
 
-  useFrame((_, rawDt) => {
-    const dt = Math.min(0.05, rawDt);
-    timerRef.current += dt;
+  useFrame(() => {
     framesRef.current += 1;
-    const phaseChanged = prevPhaseRef.current !== timePhase;
-    if (phaseChanged) prevPhaseRef.current = timePhase;
+    if (framesRef.current < 4) return;
+    if (capturedPhaseRef.current === timePhase) return;
+    capturedPhaseRef.current = timePhase;
 
-    // Warm-up on frame 4, then gate by BOTH elapsed time (>= 1.2s) AND frame count (>= 40)
-    // so slow GPUs / software WebGL never re-capture CubeCamera on every single frame!
-    const shouldInitial = !capturedOnceRef.current && framesRef.current >= 4;
-    const shouldPeriodic = capturedOnceRef.current && timerRef.current >= 1.2 && framesRef.current >= 40;
-    if (!shouldInitial && !shouldPeriodic && !phaseChanged) return;
-
-    capturedOnceRef.current = true;
-    timerRef.current = 0;
-    framesRef.current = 0;
-
-    const useA = flipRef.current === 0;
-    flipRef.current = useA ? 1 : 0;
-    const cam = useA ? camA : camB;
-    const rt = useA ? rtA : rtB;
-
-    // Preserve previous envMap on subscribers while rendering into the inactive RT
     const prevFog = scene.fog;
     cam.update(gl, scene);
     scene.fog = prevFog;

@@ -4,8 +4,8 @@ import * as THREE from 'three';
 import { inputState } from '../core/InputState';
 import { applyLeafTranslucency, sharedSunDir } from './AdvancedShaders';
 
-const GRASS_COUNT = 8500;
-const LEAF_COUNT = 520;
+const GRASS_COUNT = 3400;
+const LEAF_COUNT = 180;
 const LEAF_SPAN = 18.0; // 36m player-centered falling leaf volume
 
 // Multi-segment curved tapered 3D grass blade (4 vertical segments for organic bending!)

@@ -21,89 +21,19 @@ import {
   makeTextSignTexture,
 } from '../core/PBRTextures';
 import { PHProp } from './PolyHavenModels';
-import { ClassicSedan, FurnitureMesh } from './FurnitureAndProps';
-import { ScannedCar } from './ScannedCar';
+import { FurnitureMesh } from './FurnitureAndProps';
+import { RealCar, RealCarModel } from './ScannedCar';
 import { DuskLanterns } from './DuskLanterns';
 import { WindGrassAndLeaves } from './WindGrassAndLeaves';
-import { applyParallaxOcclusionMapping } from './AdvancedShaders';
 import { dynamicReflectionState, registerDynamicReflective } from './DynamicReflections';
 import { MotionBlurTrail } from './PerObjectMotionBlur';
 
-const GRASS_COUNT = 2200;
-
-const GRASS_VERT = `
-  uniform float uTime;
-  varying float vH;
-  void main() {
-    vH = uv.y;
-    vec3 p = position;
-    vec4 wp = instanceMatrix * vec4(p, 1.0);
-    float bend = pow(max(0.0001, uv.y), 2.0);
-    float gust = sin(uTime * 1.65 + wp.x * 0.25 + wp.z * 0.18) * 0.09
-               + sin(uTime * 3.4 + wp.x * 0.85) * 0.03;
-    p.x += gust * bend;
-    p.z += gust * 0.4 * bend;
-    gl_Position = projectionMatrix * viewMatrix * modelMatrix * instanceMatrix * vec4(p, 1.0);
-  }
-`;
-
-const GRASS_FRAG = `
-  varying float vH;
-  void main() {
-    vec3 rootCol = vec3(0.025, 0.026, 0.015);
-    vec3 tipCol = vec3(0.088, 0.078, 0.042);
-    gl_FragColor = vec4(mix(rootCol, tipCol, vH), 1.0);
-  }
-`;
-
-const RoadsideGrass: React.FC = () => {
-  const ref = useRef<THREE.InstancedMesh>(null);
-  const geo = useMemo(() => {
-    const g = new THREE.PlaneGeometry(0.1, 0.52, 1, 3);
-    g.translate(0, 0.26, 0);
-    return g;
-  }, []);
-  const uniforms = useMemo(() => ({ uTime: { value: 0 } }), []);
-
-  useEffect(() => {
-    const mesh = ref.current;
-    if (!mesh) return;
-    const dummy = new THREE.Object3D();
-    let placed = 0;
-    let seed = 42;
-    const rnd = () => {
-      seed = (seed * 16807) % 2147483647;
-      return (seed - 1) / 2147483646;
-    };
-    while (placed < GRASS_COUNT) {
-      const x = -78 + rnd() * 156;
-      const z = rnd() > 0.35 ? -28 + rnd() * 14.5 : 30.8 + rnd() * 16;
-      if (x > -24 && x < 26 && z > -13 && z < 18) continue;
-      dummy.position.set(x, 0, z);
-      dummy.rotation.set(0, rnd() * Math.PI, (rnd() - 0.5) * 0.2);
-      const s = 0.6 + rnd() * 0.85;
-      dummy.scale.set(s, s, s);
-      dummy.updateMatrix();
-      mesh.setMatrixAt(placed, dummy.matrix);
-      placed++;
-    }
-    mesh.instanceMatrix.needsUpdate = true;
-  }, []);
-
-  useFrame(() => {
-    uniforms.uTime.value = inputState.simTime;
-  });
-
-  return (
-    <instancedMesh ref={ref} args={[geo, undefined, GRASS_COUNT]} frustumCulled={false}>
-      <shaderMaterial
-        vertexShader={GRASS_VERT}
-        fragmentShader={GRASS_FRAG}
-        uniforms={uniforms}
-        side={THREE.DoubleSide}
-      />
-    </instancedMesh>
-  );
+// Bay car roster: ZERO extruded/toy sedans — every single vehicle is a real sculpted GLB!
+const GUEST_CAR_MODEL: Record<number, RealCarModel> = {
+  0: 'suv',
+  2: 'porsche',
+  3: 'ferrari',
+  4: 'concept',
 };
 
 // Subtle distant Southwest horizon mesas (far back so they let the real HDRI sky breathe!)
@@ -312,19 +242,19 @@ const MovingHighwayTraffic: React.FC<{ trafficBoost: boolean }> = ({ trafficBoos
     <group>
       <group ref={car1Ref} position={[-20, 0, 21.8]}>
         <group rotation={[0, Math.PI / 2, 0]}>
-          <ClassicSedan color="#4b5864" position={[0, 0, 0]} headlightsOn />
+          <RealCar model="porsche" color="#475866" position={[0, 0, 0]} headlightsOn />
           <MotionBlurTrail kind="car" color="#7d8f9e" getSpeed={() => 14 * speedMultRef.current} />
         </group>
       </group>
       <group ref={car2Ref} position={[25, 0, 26.2]}>
         <group rotation={[0, -Math.PI / 2, 0]}>
-          <ClassicSedan color="#6e3e36" position={[0, 0, 0]} headlightsOn />
+          <RealCar model="suv" color="#6e3e36" position={[0, 0, 0]} headlightsOn />
           <MotionBlurTrail kind="car" color="#96635c" getSpeed={() => 12.5 * speedMultRef.current} />
         </group>
       </group>
       <group ref={car3Ref} position={[-55, 0, 21.8]}>
         <group rotation={[0, Math.PI / 2, 0]}>
-          <ClassicSedan color="#353942" position={[0, 0, 0]} headlightsOn />
+          <RealCar model="concept" color="#353b44" position={[0, 0, 0]} headlightsOn />
           <MotionBlurTrail kind="car" color="#68707d" getSpeed={() => 16.5 * speedMultRef.current} />
         </group>
       </group>
@@ -347,16 +277,17 @@ const MotelRoomUnit: React.FC<{
   const woodTex = useMemo(() => getPBRSet('planks', 1, 2), []);
   const cobwebTex = useMemo(() => getCobwebTexture(), []);
 
-  // POM depth material for Room 01-06 interior plaster/brick/wood walls
+  // Fast, razor-sharp PBR wall material for Room 01-06 (eliminates 14-tap POM GPU lag!)
   const roomWallPomMat = useMemo(() => {
-    const m = new THREE.MeshStandardMaterial({
+    return new THREE.MeshStandardMaterial({
       map: wallTex.map,
       normalMap: wallTex.normalMap,
+      normalScale: new THREE.Vector2(1.2, 1.2),
       roughnessMap: wallTex.roughnessMap,
+      aoMap: wallTex.aoMap,
       color: new THREE.Color(wallDef.tint),
       roughness: 0.88,
     });
-    return applyParallaxOcclusionMapping(m, wallTex.aoMap, 0.028, 10);
   }, [wallTex, wallDef.tint]);
 
   useEffect(() => () => roomWallPomMat.dispose(), [roomWallPomMat]);
@@ -624,40 +555,41 @@ export const Route66World: React.FC = () => {
 
   const outage = activeEvent === 'power_outage';
 
-  // Upgrade #2: POM-enhanced PBR materials for high-screen-area courtyard ground, walkway & stucco
+  // Crisp, fast single-pass Poly Haven PBR materials (replaces 14-tap POM for locked 60 FPS!)
   const courtyardAsphaltPom = useMemo(() => {
-    const m = new THREE.MeshStandardMaterial({
+    return new THREE.MeshStandardMaterial({
       map: asphalt.map,
       normalMap: asphalt.normalMap,
-      normalScale: new THREE.Vector2(1.35, 1.35),
+      normalScale: new THREE.Vector2(1.4, 1.4),
       roughnessMap: asphalt.roughnessMap,
-      color: new THREE.Color('#4f5256'),
-      roughness: 0.62,
+      aoMap: asphalt.aoMap,
+      color: new THREE.Color('#4a4e54'),
+      roughness: 0.56,
     });
-    return applyParallaxOcclusionMapping(m, asphalt.aoMap, 0.042, 10);
   }, [asphalt]);
 
   const walkwayConcretePom = useMemo(() => {
-    const m = new THREE.MeshStandardMaterial({
+    return new THREE.MeshStandardMaterial({
       map: concrete.map,
       normalMap: concrete.normalMap,
-      normalScale: new THREE.Vector2(1.25, 1.25),
+      normalScale: new THREE.Vector2(1.3, 1.3),
       roughnessMap: concrete.roughnessMap,
-      color: new THREE.Color('#787166'),
-      roughness: 0.86,
+      aoMap: concrete.aoMap,
+      color: new THREE.Color('#80786c'),
+      roughness: 0.84,
     });
-    return applyParallaxOcclusionMapping(m, concrete.aoMap, 0.032, 10);
   }, [concrete]);
 
   const motelStuccoPom = useMemo(() => {
-    const m = new THREE.MeshStandardMaterial({
+    return new THREE.MeshStandardMaterial({
       map: stucco.map,
       normalMap: stucco.normalMap,
+      normalScale: new THREE.Vector2(1.25, 1.25),
       roughnessMap: stucco.roughnessMap,
-      color: new THREE.Color('#928674'),
-      roughness: 0.91,
+      aoMap: stucco.aoMap,
+      color: new THREE.Color('#9c8e7c'),
+      roughness: 0.88,
     });
-    return applyParallaxOcclusionMapping(m, stucco.aoMap, 0.032, 10);
   }, [stucco]);
 
   // Upgrade #1: Dynamic CubeCamera-reflective storefront dark glass
@@ -731,20 +663,54 @@ export const Route66World: React.FC = () => {
         </mesh>
       ))}
 
-      {/* Covered Concrete Walkway along Reception & Rooms 1..6 w/ POM depth */}
+      {/* Covered Concrete Walkway + Modern Beveled Curb Edge along Reception & Rooms 1..6 */}
       <mesh position={[2.2, 0.05, -2.5]} material={walkwayConcretePom} receiveShadow>
         <boxGeometry args={[41.5, 0.1, 3.6]} />
       </mesh>
+      <mesh position={[2.2, 0.065, -0.7]} receiveShadow castShadow>
+        <boxGeometry args={[41.6, 0.13, 0.22]} />
+        <meshStandardMaterial color="#a69e90" roughness={0.78} />
+      </mesh>
 
-      {/* Continuous Motel Roofline, Corrugated Fascia & Steel Posts */}
+      {/* Modern Two-Tone Architectural Brick Wainscot & Limestone Ledge (ONLY under solid wall piers — doorways stay 100% open!) */}
+      {[
+        // Reception piers (-17.5..-14.2 and -11.8..-8.3)
+        [-15.9, 3.4],
+        [-10.0, 3.4],
+        // Rooms 1..6 piers flanking each 1.6m open doorway
+        ...[-5.5, -0.5, 4.5, 9.5, 14.5, 19.5].flatMap((cx) => [
+          [cx - 1.62, 1.55],
+          [cx + 1.62, 1.55],
+        ]),
+      ].map(([wx, ww], idx) => (
+        <group key={`bw_${idx}`} position={[wx, 0, -4.18]}>
+          <mesh position={[0, 0.44, 0]} receiveShadow castShadow>
+            <boxGeometry args={[ww, 0.78, 0.3]} />
+            <meshStandardMaterial map={brick.map} normalMap={brick.normalMap} roughnessMap={brick.roughnessMap} color="#7d4a3a" roughness={0.86} />
+          </mesh>
+          <mesh position={[0, 0.86, 0.04]} receiveShadow>
+            <boxGeometry args={[ww + 0.06, 0.08, 0.38]} />
+            <meshStandardMaterial color="#c4b8a4" roughness={0.72} />
+          </mesh>
+        </group>
+      ))}
+
+      {/* Continuous Motel Roofline, Exposed Timber Rafters, Modern Trim Fascia & Steel Posts w/ Plinths */}
       <mesh position={[2.2, 3.35, -6.2]} castShadow receiveShadow>
         <boxGeometry args={[41.8, 0.36, 9.8]} />
-        <meshStandardMaterial map={corrugated.map} normalMap={corrugated.normalMap} color="#3b332e" roughness={0.84} />
+        <meshStandardMaterial map={corrugated.map} normalMap={corrugated.normalMap} color="#2e2926" roughness={0.78} />
       </mesh>
       <mesh position={[2.2, 3.22, -1.25]}>
         <boxGeometry args={[41.9, 0.22, 0.18]} />
-        <meshStandardMaterial map={rustPBR.map} color="#7d4f38" roughness={0.72} />
+        <meshStandardMaterial map={rustPBR.map} color="#8c4e32" roughness={0.62} />
       </mesh>
+      {/* Exposed warm timber soffit beams under porch overhang */}
+      {[-16, -12, -8, -4, 0, 4, 8, 12, 16, 20].map((bx, i) => (
+        <mesh key={`rf_${i}`} position={[bx, 3.12, -2.75]} castShadow>
+          <boxGeometry args={[0.14, 0.14, 2.95]} />
+          <meshStandardMaterial map={woodPBR.map} color="#4d3726" roughness={0.8} />
+        </mesh>
+      ))}
       {/* Roof Gutter Downspouts */}
       {[-17.4, 2.2, 21.8].map((dx, i) => (
         <mesh key={i} position={[dx, 1.65, -1.3]} castShadow>
@@ -753,10 +719,17 @@ export const Route66World: React.FC = () => {
         </mesh>
       ))}
       {[-17.2, -11.4, -7.8, -2.8, 2.2, 7.2, 12.2, 17.2, 21.8].map((px, i) => (
-        <mesh key={i} position={[px, 1.65, -1.45]} castShadow>
-          <cylinderGeometry args={[0.068, 0.068, 3.25, 10]} />
-          <meshStandardMaterial color="#2a2d33" metalness={0.75} roughness={0.45} />
-        </mesh>
+        <group key={i} position={[px, 0, -1.45]}>
+          <mesh position={[0, 1.65, 0]} castShadow>
+            <cylinderGeometry args={[0.068, 0.068, 3.25, 10]} />
+            <meshStandardMaterial color="#252930" metalness={0.78} roughness={0.38} />
+          </mesh>
+          {/* Concrete column plinth base */}
+          <mesh position={[0, 0.24, 0]} castShadow receiveShadow>
+            <boxGeometry args={[0.3, 0.34, 0.3]} />
+            <meshStandardMaterial map={concrete.map} color="#9c9488" roughness={0.85} />
+          </mesh>
+        </group>
       ))}
 
       {/* Reception Office & Lobby (-17.5..-8.3, -10.8..-4.2) */}
@@ -927,15 +900,21 @@ export const Route66World: React.FC = () => {
       <PHProp name="modular_chainlink_fence" position={[-24.2, 0, -4.0]} rotation={[0, Math.PI / 2, 0]} scale={1.0} />
       <PHProp name="modular_chainlink_fence" position={[24.6, 0, -4.0]} rotation={[0, Math.PI / 2, 0]} scale={1.0} />
 
-      {/* Parked Guest Cars — Detailed 51-mesh Scanned Hero Coupe in Bay 3 + ClassicSedans elsewhere! */}
+      {/* Parked Guest Cars — ALL Real Sculpted 3D GLB Vehicles (SUV, Porsche, Ferrari, Concept)! */}
       {guests.map((g, idx) => {
         if (g.status === 'departed' || g.status === 'reported') return null;
         const def = GUESTS[idx];
         const bx = -8.0 + def.parkingBay * 4.5;
-        if (def.parkingBay === 3) {
-          return <ScannedCar key={g.id} color="#6b2328" position={[bx, 0, 1.9]} rotationY={Math.PI} />;
-        }
-        return <ClassicSedan key={g.id} color={def.carColor} position={[bx, 0, 1.9]} rotationY={Math.PI} headlightsOn={false} />;
+        const model = GUEST_CAR_MODEL[def.parkingBay] ?? 'porsche';
+        return (
+          <RealCar
+            key={g.id}
+            model={model}
+            color={def.parkingBay === 3 ? '#732126' : def.carColor}
+            position={[bx, 0, 1.9]}
+            rotationY={Math.PI}
+          />
+        );
       })}
 
       {/* Uncle Hal's Photoscanned Tarped Vintage Car in Bay 5 */}
@@ -944,9 +923,14 @@ export const Route66World: React.FC = () => {
         <PHProp name="covered_car" position={[0, 0, 0]} rotation={[0, Math.PI, 0]} scale={1.05} />
       </group>
 
-      {/* Player's own sedan parked near Reception */}
+      {/* Player's own Porsche parked cleanly in the asphalt courtyard (clear of Reception sidewalk!) */}
       {screen !== 'intro' && (
-        <ClassicSedan color="#3f4b56" position={[-14.2, 0, 3.2]} rotationY={Math.PI * 0.92} headlightsOn={false} />
+        <RealCar
+          model="porsche"
+          color="#2c3a47"
+          position={[-16.2, 0, 5.2]}
+          rotationY={Math.PI * 0.78}
+        />
       )}
 
       {/* Unlockable Expansions */}

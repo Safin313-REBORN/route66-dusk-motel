@@ -1,6 +1,5 @@
 import React, { Component, ReactNode, Suspense } from 'react';
 import { Canvas } from '@react-three/fiber';
-import { SoftShadows } from '@react-three/drei';
 import * as THREE from 'three';
 import { DuskAtmosphere } from './DuskAtmosphere';
 import { DynamicReflections } from './DynamicReflections';
@@ -40,18 +39,17 @@ export const MotelScene: React.FC = () => {
     <SceneErrorBoundary>
       <div className="scene-wrap">
         <Canvas
-          shadows="soft"
-          dpr={[1, 1.5]}
-          camera={{ position: [-14, 4.2, 16], fov: 50, near: 0.1, far: 300 }}
+          shadows
+          dpr={[1, 1.25]}
+          camera={{ position: [-14, 4.0, 16], fov: 48, near: 0.15, far: 260 }}
           gl={{
             antialias: true,
             toneMapping: THREE.ACESFilmicToneMapping,
-            toneMappingExposure: 1.05,
+            toneMappingExposure: 1.08,
             powerPreference: 'high-performance',
           }}
         >
-          <color attach="background" args={['#1c1826']} />
-          <SoftShadows size={24} samples={12} focus={0.5} />
+          <color attach="background" args={['#1a1724']} />
           <Suspense fallback={null}>
             <DuskAtmosphere />
             <DynamicReflections />

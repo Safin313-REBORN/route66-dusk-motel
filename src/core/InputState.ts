@@ -38,6 +38,7 @@ export const inputState = {
   warpTarget: null as { x: number; z: number; yaw: number } | null,
   furnitureGhostPos: new THREE.Vector3(0, 0, 0),
   carArrivalProgress: 0,
+  npcPositions: {} as Record<string, { x: number; z: number }>,
 };
 
 export function requestPlayerWarp(x: number, z: number, yaw = Math.PI) {
