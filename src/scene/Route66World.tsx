@@ -22,6 +22,8 @@ import {
 } from '../core/PBRTextures';
 import { PHProp } from './PolyHavenModels';
 import { ClassicSedan, FurnitureMesh } from './FurnitureAndProps';
+import { DuskLanterns } from './DuskLanterns';
+import { WindGrassAndLeaves } from './WindGrassAndLeaves';
 
 const GRASS_COUNT = 2200;
 
@@ -626,15 +628,16 @@ export const Route66World: React.FC = () => {
       </mesh>
       <HighwayPowerLines />
 
-      {/* Motel Courtyard Asphalt Apron */}
+      {/* Motel Courtyard Asphalt Apron (boosted PBR normal micro-relief!) */}
       <mesh position={[2, 0.008, 7]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[48, 22]} />
         <meshStandardMaterial
           map={asphalt.map}
           normalMap={asphalt.normalMap}
+          normalScale={new THREE.Vector2(1.25, 1.25)}
           roughnessMap={asphalt.roughnessMap}
           color="#4f5256"
-          roughness={0.66}
+          roughness={0.62}
         />
       </mesh>
       {/* Flush Manhole Cover in Courtyard */}
@@ -652,14 +655,15 @@ export const Route66World: React.FC = () => {
         </mesh>
       ))}
 
-      {/* Covered Concrete Walkway along Reception & Rooms 1..6 */}
+      {/* Covered Concrete Walkway along Reception & Rooms 1..6 (crisp PBR relief!) */}
       <mesh position={[2.2, 0.05, -2.5]} receiveShadow>
         <boxGeometry args={[41.5, 0.1, 3.6]} />
         <meshStandardMaterial
           map={concrete.map}
           normalMap={concrete.normalMap}
+          normalScale={new THREE.Vector2(1.2, 1.2)}
           color="#787166"
-          roughness={0.88}
+          roughness={0.86}
         />
       </mesh>
 
@@ -838,11 +842,11 @@ export const Route66World: React.FC = () => {
       ))}
 
       {/* Small Courtyard Details & Contact Shade (neatly tucked off driving lane!) */}
-      <ContactBlob pos={[-18.8, 0, -2.5]} size={1.3} />
-      <PHProp name="metal_trash_can" position={[-18.8, 0, -2.5]} scale={1.1} />
+      <ContactBlob pos={[-18.2, 0, -2.5]} size={1.3} />
+      <PHProp name="metal_trash_can" position={[-18.2, 0, -2.5]} scale={1.1} />
       <ContactBlob pos={[23.2, 0, -4.0]} size={1.25} />
       <PHProp name="Barrel_01" position={[23.2, 0, -4.0]} scale={1.0} />
-      <PHProp name="wooden_crate_01" position={[-19.6, 0, -3.6]} scale={1.0} rotation={[0, 0.4, 0]} />
+      <PHProp name="wooden_crate_01" position={[-20.2, 0, -3.8]} scale={1.0} rotation={[0, 0.4, 0]} />
       <PHProp name="propane_tank" position={[23.2, 0, -7.2]} scale={1.0} />
       <PHProp name="old_tyre" position={[23.8, 0, -3.0]} scale={1.0} rotation={[0, 0.6, 0]} />
       <PHProp name="fire_hydrant" position={[-21.2, 0, 14.5]} scale={1.0} />
@@ -1021,7 +1025,8 @@ export const Route66World: React.FC = () => {
       <PHProp name="shrub_02" position={[-25, 0, -6.5]} scale={1.4} />
       <PHProp name="shrub_02" position={[26.5, 0, -8.0]} scale={1.3} />
 
-      <RoadsideGrass />
+      <DuskLanterns />
+      <WindGrassAndLeaves />
       <MovingHighwayTraffic trafficBoost={synergyUpgrades.highway_billboard || synergyUpgrades.fuel_discount} />
     </group>
   );

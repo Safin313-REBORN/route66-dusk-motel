@@ -320,6 +320,25 @@ export function getContactShadowTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+let cachedGlowDotTex: THREE.CanvasTexture | null = null;
+export function getGlowDotTexture(): THREE.CanvasTexture {
+  if (cachedGlowDotTex) return cachedGlowDotTex;
+  const c = document.createElement('canvas');
+  c.width = 64;
+  c.height = 64;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createRadialGradient(32, 32, 1, 32, 32, 30);
+  g.addColorStop(0.0, 'rgba(255, 226, 170, 1.0)');
+  g.addColorStop(0.35, 'rgba(255, 178, 92, 0.62)');
+  g.addColorStop(1.0, 'rgba(255, 140, 50, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 64, 64);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedGlowDotTex = tex;
+  return tex;
+}
+
 export const PUDDLE_MASK_URL = '/textures/puddle_mask.png';
 export const PUDDLE_ROUGHNESS_URL = '/textures/puddle_roughness.png';
 export const CLOUD_PUFF_URL = '/textures/cloud_puff.png';

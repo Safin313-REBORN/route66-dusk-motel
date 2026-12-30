@@ -7,6 +7,7 @@ import { inputState } from '../core/InputState';
 import { PUDDLE_MASK_URL, PUDDLE_ROUGHNESS_URL } from '../core/PBRTextures';
 
 const MAX_DROPS = 2200;
+const SPLASH_POOL = 36;
 const HALF_SPAN = 18;
 
 const RIPPLE_VERT = `
@@ -72,6 +73,21 @@ export const RainAndPuddles: React.FC = () => {
   const graphics = useGameStore((s) => s.settings.graphics);
   const activeEvent = useGameStore((s) => s.activeEvent);
   const rainRef = useRef<THREE.InstancedMesh>(null);
+  const splashRef = useRef<THREE.InstancedMesh>(null);
+  const stepTimerRef = useRef(0);
+  const stepIdxRef = useRef(0);
+  const stepSideRef = useRef(1);
+
+  const splashes = useMemo(
+    () => ({
+      x: new Float32Array(SPLASH_POOL),
+      z: new Float32Array(SPLASH_POOL),
+      age: new Float32Array(SPLASH_POOL).fill(99),
+      dur: new Float32Array(SPLASH_POOL).fill(0.45),
+      scale: new Float32Array(SPLASH_POOL).fill(1),
+    }),
+    []
+  );
 
   const [maskRaw, roughRaw] = useTexture([PUDDLE_MASK_URL, PUDDLE_ROUGHNESS_URL]);
   const streakGeo = useMemo(() => buildStreakGeo(), []);
@@ -172,29 +188,68 @@ export const RainAndPuddles: React.FC = () => {
       mesh.setMatrixAt(i, _dummy.matrix);
     }
     mesh.instanceMatrix.needsUpdate = true;
+
+    // Dynamic Wet-Ground Running Footstep Splash Rings right beneath alternating shoes!
+    const splashMesh = splashRef.current;
+    if (splashMesh) {
+      const movingOutdoors = inputState.currentRoomId === null && inputState.speed > 1.0;
+      if (movingOutdoors) {
+        const stepInterval = inputState.isSprinting ? 0.16 : 0.28;
+        stepTimerRef.current += dt;
+        if (stepTimerRef.current >= stepInterval) {
+          stepTimerRef.current = 0;
+          const slot = stepIdxRef.current % SPLASH_POOL;
+          stepIdxRef.current++;
+          stepSideRef.current *= -1;
+          const sideX = Math.cos(inputState.playerYaw) * 0.16 * stepSideRef.current;
+          const sideZ = -Math.sin(inputState.playerYaw) * 0.16 * stepSideRef.current;
+          splashes.x[slot] = px + sideX;
+          splashes.z[slot] = pz + sideZ;
+          splashes.age[slot] = 0;
+          splashes.dur[slot] = inputState.isSprinting ? 0.42 : 0.34;
+          splashes.scale[slot] = inputState.isSprinting ? 1.45 : 0.95;
+        }
+      }
+
+      for (let i = 0; i < SPLASH_POOL; i++) {
+        if (splashes.age[i] < splashes.dur[i]) {
+          splashes.age[i] += dt;
+          const u = splashes.age[i] / splashes.dur[i];
+          const rad = (0.14 + u * 0.62) * splashes.scale[i];
+          _dummy.position.set(splashes.x[i], 0.03, splashes.z[i]);
+          _dummy.rotation.set(-Math.PI / 2, 0, 0);
+          _dummy.scale.set(rad, rad, 1);
+        } else {
+          _dummy.scale.set(0, 0, 0);
+        }
+        _dummy.updateMatrix();
+        splashMesh.setMatrixAt(i, _dummy.matrix);
+      }
+      splashMesh.instanceMatrix.needsUpdate = true;
+    }
   });
 
   if (weather === 'clear') return null;
 
   return (
     <group>
-      {/* Wet Reflective Puddle Overlay (#17 After the Rain: belongs organically to asphalt!) */}
+      {/* Wet Reflective Puddle Overlay (#17 After the Rain: mirrors sky, lanterns, cars & running character!) */}
       <mesh position={[2, 0.014, 12]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[92, 34]} />
         <MeshReflectorMaterial
-          mirror={0.72}
-          blur={[260, 110]}
+          mirror={0.82}
+          blur={[200, 80]}
           resolution={graphics === 'cinema' ? 768 : 512}
-          mixBlur={0.82}
-          mixStrength={activeEvent === 'route66_storm' ? 1.55 : 1.25}
+          mixBlur={0.72}
+          mixStrength={activeEvent === 'route66_storm' ? 2.0 : 1.65}
           depthScale={0.5}
           roughness={1.0}
           roughnessMap={roughTex}
           alphaMap={maskTex}
           transparent
-          opacity={weather === 'drizzle' ? 0.24 : 0.38}
-          color="#6d747e"
-          metalness={0.32}
+          opacity={weather === 'drizzle' ? 0.36 : 0.54}
+          color="#848f9c"
+          metalness={0.38}
           polygonOffset
           polygonOffsetFactor={-2}
           polygonOffsetUnits={-2}
@@ -213,6 +268,18 @@ export const RainAndPuddles: React.FC = () => {
           blending={THREE.AdditiveBlending}
         />
       </mesh>
+
+      {/* Running Footstep Water Splash Rings (delicate translucent water ripple!) */}
+      <instancedMesh ref={splashRef} args={[undefined, undefined, SPLASH_POOL]} frustumCulled={false}>
+        <ringGeometry args={[0.84, 1.0, 24]} />
+        <meshBasicMaterial
+          color="#b8c4d0"
+          transparent
+          opacity={0.2}
+          depthWrite={false}
+          blending={THREE.AdditiveBlending}
+        />
+      </instancedMesh>
 
       {/* GPU-Instanced Slanted 3D Rain Streaks */}
       <instancedMesh ref={rainRef} args={[streakGeo, undefined, MAX_DROPS]} frustumCulled={false}>

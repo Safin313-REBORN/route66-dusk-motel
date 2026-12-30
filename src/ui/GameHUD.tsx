@@ -60,11 +60,15 @@ export const GameHUD: React.FC = () => {
 
   const [prompt, setPrompt] = useState<NearbyPrompt | null>(inputState.nearbyPrompt);
   const [curRoomId, setCurRoomId] = useState<number | null>(inputState.currentRoomId);
+  const [moveLabel, setMoveLabel] = useState<'IDLE' | 'WALK' | 'RUN'>('IDLE');
 
   useEffect(() => {
     const onPrompt = (e: Event) => setPrompt((e as CustomEvent<NearbyPrompt | null>).detail);
     window.addEventListener('motel:prompt', onPrompt);
-    const id = window.setInterval(() => setCurRoomId(inputState.currentRoomId), 220);
+    const id = window.setInterval(() => {
+      setCurRoomId(inputState.currentRoomId);
+      setMoveLabel(inputState.speed > 0.25 ? (inputState.isSprinting ? 'RUN' : 'WALK') : 'IDLE');
+    }, 180);
     return () => {
       window.removeEventListener('motel:prompt', onPrompt);
       window.clearInterval(id);
@@ -121,6 +125,12 @@ export const GameHUD: React.FC = () => {
           <button className="btn btn-sm" onClick={advanceTimePhase}>
             Advance Time
           </button>
+        </div>
+        <div className="hud-card" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, padding: '6px 12px' }}>
+          <span className="stat-label">Pace</span>
+          <span className="badge badge-brass">
+            {moveLabel === 'RUN' ? 'RUN · WET SPLASH' : moveLabel === 'WALK' ? 'WALK' : 'IDLE · [SHIFT] RUN'}
+          </span>
         </div>
       </div>
 

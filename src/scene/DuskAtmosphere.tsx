@@ -31,13 +31,13 @@ const PALETTES = {
   DUSK: {
     fog: new THREE.Color('#4a3c3c'),
     fogDensity: 0.0075,
-    sunColor: new THREE.Color('#ffc488'),
-    sunInt: 3.4,
+    sunColor: new THREE.Color('#ffc084'),
+    sunInt: 2.75,
     hemiSky: new THREE.Color('#7d8ea6'),
     hemiGround: new THREE.Color('#382d24'),
     hemiInt: 0.34,
-    bgInt: 0.86,
-    envInt: 0.44,
+    bgInt: 0.68,
+    envInt: 0.42,
     sunOffset: new THREE.Vector3(-42, 13, 26),
   },
   NIGHT: {

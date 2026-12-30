@@ -93,6 +93,12 @@ export const WORLD_COLLIDERS: ColliderBox[] = [
   ]),
   // Neon Motel Sign plinth
   { minX: -13.6, maxX: -11.4, minZ: 12.7, maxZ: 14.3 },
+  // Parked guest vintage sedans in bays 0, 2, 3, 4 + player sedan
+  { minX: -9.1, maxX: -6.9, minZ: -0.4, maxZ: 4.3 },
+  { minX: -0.1, maxX: 2.1, minZ: -0.4, maxZ: 4.3 },
+  { minX: 4.4, maxX: 6.6, minZ: -0.4, maxZ: 4.3 },
+  { minX: 8.9, maxX: 11.1, minZ: -0.4, maxZ: 4.3 },
+  { minX: -15.3, maxX: -13.1, minZ: 0.9, maxZ: 5.5 },
 ];
 
 export function resolvePlayerCollisions(pos: THREE.Vector3, radius = 0.36) {

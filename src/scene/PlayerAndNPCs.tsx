@@ -13,7 +13,7 @@ import {
   resolvePlayerCollisions,
 } from '../core/InputState';
 import { useGameStore } from '../state/gameStore';
-import { CivilianCharacter, CivilianRole } from './CivilianCharacter';
+import { RiggedCharacter, RigKind } from './RiggedCharacter';
 
 const WAITING_POS: Array<[number, number, number]> = [
   [-10.2, 0.1, -2.35], // Big Earl — clear of poles (-11.4, -7.8) and cars!
@@ -21,6 +21,13 @@ const WAITING_POS: Array<[number, number, number]> = [
   [-3.8, 0.1, -2.35],  // The Midnight Band
   [0.2, 0.1, -2.35],   // Agent Mercer
 ];
+
+const GUEST_RIG: Record<string, { kind: RigKind; tint: string; h: number }> = {
+  big_earl: { kind: 'rpm', tint: '#4d5b46', h: 1.82 },
+  elena_vance: { kind: 'michelle', tint: '#804850', h: 1.66 },
+  midnight_band: { kind: 'rpm', tint: '#2d3138', h: 1.77 },
+  agent_mercer: { kind: 'rpm', tint: '#2c3c52', h: 1.80 },
+};
 
 export const PlayerAndNPCs: React.FC = () => {
   const { camera, gl } = useThree();
@@ -32,20 +39,14 @@ export const PlayerAndNPCs: React.FC = () => {
   const lastMouseRef = useRef({ x: 0, y: 0 });
   const prevPromptIdRef = useRef<string | null>(null);
 
-  // Input listeners: WASD, Shift, V, Tab, Esc, 1-5, R, E + mouse-drag 360° orbit
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const st = useGameStore.getState();
       if (e.code === 'Escape') {
-        if (st.screen === 'intro') {
-          st.skipIntro();
-        } else if (st.activeDialogue) {
-          st.closeDialogue();
-        } else if (st.tabletOpen) {
-          st.toggleTablet(false);
-        } else if (st.screen === 'playing') {
-          st.togglePause();
-        }
+        if (st.screen === 'intro') st.skipIntro();
+        else if (st.activeDialogue) st.closeDialogue();
+        else if (st.tabletOpen) st.toggleTablet(false);
+        else if (st.screen === 'playing') st.togglePause();
         return;
       }
       if (st.screen !== 'playing') return;
@@ -64,9 +65,7 @@ export const PlayerAndNPCs: React.FC = () => {
       else if (e.code === 'Digit4') st.setActiveTool(4);
       else if (e.code === 'Digit5') st.setActiveTool(5);
       else if (e.code === 'KeyR') st.rotateFurniture();
-      else if (e.code === 'KeyE') {
-        triggerContextAction();
-      }
+      else if (e.code === 'KeyE') triggerContextAction();
       inputState.keys.add(e.code);
     };
 
@@ -123,7 +122,7 @@ export const PlayerAndNPCs: React.FC = () => {
     inputState.simTime += dt;
     const st = useGameStore.getState();
 
-    // Title screen slow scenic framing showcasing motel, vintage cars, mesas & dusk sky
+    // Title screen slow scenic framing showcasing motel, vintage cars, lanterns & dusk sky
     if (st.screen === 'title') {
       const t = inputState.simTime * 0.11;
       camera.position.set(Math.sin(t) * 7 - 4, 3.6 + Math.sin(t * 0.45) * 0.2, Math.cos(t) * 2.5 + 16.0);
@@ -133,7 +132,6 @@ export const PlayerAndNPCs: React.FC = () => {
 
     if (st.screen !== 'playing') return;
 
-    // Handle one-click room warps from Design Tablet
     if (inputState.warpTarget) {
       inputState.playerPos.set(inputState.warpTarget.x, 0, inputState.warpTarget.z);
       inputState.playerYaw = inputState.warpTarget.yaw;
@@ -156,7 +154,7 @@ export const PlayerAndNPCs: React.FC = () => {
 
     if (_move.lengthSq() > 0.001) {
       _move.normalize();
-      const targetSpeed = sprinting ? 6.4 : 3.9;
+      const targetSpeed = sprinting ? 6.6 : 3.9;
       inputState.speed += (targetSpeed - inputState.speed) * Math.min(1, dt * 10);
       inputState.playerPos.addScaledVector(_move, inputState.speed * dt);
       resolvePlayerCollisions(inputState.playerPos);
@@ -182,7 +180,6 @@ export const PlayerAndNPCs: React.FC = () => {
       playerRef.current.visible = st.cameraMode === 'thirdperson';
     }
 
-    // Smooth camera follow (3rd-person pulls cleanly INSIDE rooms when indoors!)
     const indoors = inputState.currentRoomId !== null;
     if (st.cameraMode === 'firstperson') {
       _desiredCam.set(inputState.playerPos.x, 1.62, inputState.playerPos.z);
@@ -213,15 +210,10 @@ export const PlayerAndNPCs: React.FC = () => {
         inputState.playerPos.z + Math.cos(inputState.cameraYaw) * hDist + offZ
       );
       camera.position.lerp(_desiredCam, Math.min(1, dt * 10));
-      _camTarget.set(
-        inputState.playerPos.x + offX * 0.35,
-        1.25,
-        inputState.playerPos.z + offZ * 0.35
-      );
+      _camTarget.set(inputState.playerPos.x + offX * 0.35, 1.25, inputState.playerPos.z + offZ * 0.35);
       camera.lookAt(_camTarget);
     }
 
-    // Compute nearest interactive context prompt
     const prompt = computeNearestPrompt(st);
     inputState.nearbyPrompt = prompt;
     if ((prompt?.id ?? null) !== prevPromptIdRef.current) {
@@ -233,25 +225,33 @@ export const PlayerAndNPCs: React.FC = () => {
   return (
     <group>
       <group ref={playerRef} position={[-13.0, 0, -0.5]}>
-        <CivilianCharacter role="player" getSpeed={() => inputState.speed} />
+        <RiggedCharacter
+          kind="rpm"
+          targetHeight={1.78}
+          tint="#344252"
+          getSpeed={() => inputState.speed}
+          getSprinting={() => inputState.isSprinting}
+        />
       </group>
 
-      {/* Named Civilian Story Guests Standing Around Motel Courtyard & Reception */}
       {screen !== 'intro' &&
         guests.map((g, i) => {
           if (g.status === 'departed' || g.status === 'reported') return null;
           const def = GUESTS[i];
+          const rig = GUEST_RIG[def.id] ?? { kind: 'rpm' as RigKind, tint: def.coatColor, h: 1.78 };
           const pos: [number, number, number] =
             g.status === 'waiting'
               ? WAITING_POS[i % WAITING_POS.length]
               : [ROOM_DEFS[(g.roomId ?? 1) - 1].centerX + 0.5, 0.1, ROOM_DEFS[(g.roomId ?? 1) - 1].centerZ + 4.8];
           return (
-            <CivilianCharacter
+            <RiggedCharacter
               key={g.id}
-              role={def.id as CivilianRole}
+              kind={rig.kind}
+              targetHeight={rig.h}
+              tint={rig.tint}
               position={pos}
               rotationY={g.status === 'waiting' ? Math.PI * 0.12 : 0}
-              phaseOffset={i * 1.7}
+              phaseOffset={i * 1.4}
             />
           );
         })}
@@ -267,12 +267,7 @@ function computeNearestPrompt(st: ReturnType<typeof useGameStore.getState>): Nea
   if (st.activeEvent) {
     const ev = DYNAMIC_EVENTS[st.activeEvent];
     if (Math.hypot(px - ev.pos[0], pz - ev.pos[2]) < 3.4) {
-      return {
-        id: `ev_${ev.id}`,
-        label: `[E] ${ev.actionLabel}`,
-        sublabel: ev.title,
-        actionType: 'event',
-      };
+      return { id: `ev_${ev.id}`, label: `[E] ${ev.actionLabel}`, sublabel: ev.title, actionType: 'event' };
     }
   }
 
@@ -280,13 +275,7 @@ function computeNearestPrompt(st: ReturnType<typeof useGameStore.getState>): Nea
     const rDef = ROOM_DEFS[roomId - 1];
     const rState = st.rooms[roomId - 1];
     if (roomId === 4 && !rState.clueInspected && Math.hypot(px - (rDef.centerX - 1.2), pz - (rDef.centerZ + 1.6)) < 2.2) {
-      return {
-        id: 'clue_r4',
-        label: '[E] Inspect Loose Floorboard',
-        sublabel: "Uncle Hal's Note",
-        actionType: 'inspect_clue',
-        roomId: 4,
-      };
+      return { id: 'clue_r4', label: '[E] Inspect Loose Floorboard', sublabel: "Uncle Hal's Note", actionType: 'inspect_clue', roomId: 4 };
     }
     let bestTask = null;
     let bestDist = 2.6;
@@ -299,23 +288,10 @@ function computeNearestPrompt(st: ReturnType<typeof useGameStore.getState>): Nea
       }
     }
     if (bestTask) {
-      return {
-        id: bestTask.id,
-        label: `[E] Clean ${bestTask.label}`,
-        sublabel: `Room 0${roomId} · +$20`,
-        actionType: 'clean_task',
-        roomId,
-        taskId: bestTask.id,
-      };
+      return { id: bestTask.id, label: `[E] Clean ${bestTask.label}`, sublabel: `Room 0${roomId} · +$20`, actionType: 'clean_task', roomId, taskId: bestTask.id };
     }
     if (!rState.powerFixed) {
-      return {
-        id: `pwr_${roomId}`,
-        label: `[E] Repair Room 0${roomId} Wiring`,
-        sublabel: 'Restores lights (+0.35★)',
-        actionType: 'fix_power',
-        roomId,
-      };
+      return { id: `pwr_${roomId}`, label: `[E] Repair Room 0${roomId} Wiring`, sublabel: 'Restores lights (+0.35★)', actionType: 'fix_power', roomId };
     }
   }
 
@@ -327,49 +303,23 @@ function computeNearestPrompt(st: ReturnType<typeof useGameStore.getState>): Nea
     const gx = g.status === 'waiting' ? wp[0] : ROOM_DEFS[(g.roomId ?? 1) - 1].centerX + 0.5;
     const gz = g.status === 'waiting' ? wp[2] : ROOM_DEFS[(g.roomId ?? 1) - 1].centerZ + 4.8;
     if (Math.hypot(px - gx, pz - gz) < 2.5) {
-      return {
-        id: `guest_${g.id}`,
-        label: `[E] Talk to ${def.name}`,
-        sublabel: def.role,
-        actionType: 'guest',
-        guestId: g.id,
-      };
+      return { id: `guest_${g.id}`, label: `[E] Talk to ${def.name}`, sublabel: def.role, actionType: 'guest', guestId: g.id };
     }
   }
 
   if (Math.hypot(px - -13.0, pz - -6.5) < 3.6) {
-    return {
-      id: 'reception_desk',
-      label: '[E] Open Reception Ledger',
-      sublabel: 'Check-In, Rooms & Route 66',
-      actionType: 'reception',
-    };
+    return { id: 'reception_desk', label: '[E] Open Reception Ledger', sublabel: 'Check-In, Rooms & Route 66', actionType: 'reception' };
   }
 
   if (!st.expansions.locked_basement && Math.hypot(px - -16.2, pz - -11.4) < 3.0) {
-    return {
-      id: 'basement_hatch',
-      label: '[E] Inspect Locked Basement',
-      sublabel: `Clues: ${st.cluesFound.length}/2`,
-      actionType: 'basement_hatch',
-    };
+    return { id: 'basement_hatch', label: '[E] Inspect Locked Basement', sublabel: `Clues: ${st.cluesFound.length}/2`, actionType: 'basement_hatch' };
   }
 
   if (Math.hypot(px - -39, pz - 12) < 5.5) {
-    return {
-      id: 'syn_gas',
-      label: '[E] Sunset Fuel Partnership',
-      sublabel: 'Route 66 Gas Station',
-      actionType: 'synergy_gas',
-    };
+    return { id: 'syn_gas', label: '[E] Sunset Fuel Partnership', sublabel: 'Route 66 Gas Station', actionType: 'synergy_gas' };
   }
   if (Math.hypot(px - 39, pz - 12) < 5.5) {
-    return {
-      id: 'syn_diner',
-      label: '[E] Starlight Diner Partnership',
-      sublabel: 'Route 66 Road Diner',
-      actionType: 'synergy_diner',
-    };
+    return { id: 'syn_diner', label: '[E] Starlight Diner Partnership', sublabel: 'Route 66 Road Diner', actionType: 'synergy_diner' };
   }
 
   return null;
@@ -379,22 +329,14 @@ export function triggerContextAction() {
   const st = useGameStore.getState();
   const p = inputState.nearbyPrompt;
   if (!p) return;
-  if (p.actionType === 'clean_task' && p.roomId && p.taskId) {
-    st.cleanRoomTask(p.roomId, p.taskId);
-  } else if (p.actionType === 'fix_power' && p.roomId) {
-    st.fixRoomPower(p.roomId);
-  } else if (p.actionType === 'inspect_clue' && p.roomId) {
-    st.inspectRoomClue(p.roomId);
-  } else if (p.actionType === 'guest' && p.guestId) {
+  if (p.actionType === 'clean_task' && p.roomId && p.taskId) st.cleanRoomTask(p.roomId, p.taskId);
+  else if (p.actionType === 'fix_power' && p.roomId) st.fixRoomPower(p.roomId);
+  else if (p.actionType === 'inspect_clue' && p.roomId) st.inspectRoomClue(p.roomId);
+  else if (p.actionType === 'guest' && p.guestId) {
     const gDef = GUESTS.find((g) => g.id === p.guestId);
     if (gDef) st.openDialogue(gDef.dialogueId);
-  } else if (p.actionType === 'reception') {
-    st.toggleTablet(true, 'ledger');
-  } else if (p.actionType === 'event') {
-    st.resolveActiveEvent();
-  } else if (p.actionType === 'basement_hatch') {
-    st.toggleTablet(true, 'expansions');
-  } else if (p.actionType === 'synergy_gas' || p.actionType === 'synergy_diner') {
-    st.toggleTablet(true, 'synergy');
-  }
+  } else if (p.actionType === 'reception') st.toggleTablet(true, 'ledger');
+  else if (p.actionType === 'event') st.resolveActiveEvent();
+  else if (p.actionType === 'basement_hatch') st.toggleTablet(true, 'expansions');
+  else if (p.actionType === 'synergy_gas' || p.actionType === 'synergy_diner') st.toggleTablet(true, 'synergy');
 }

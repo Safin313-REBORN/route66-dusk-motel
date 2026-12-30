@@ -1,5 +1,6 @@
 import React, { Component, ReactNode, Suspense } from 'react';
 import { Canvas } from '@react-three/fiber';
+import { SoftShadows } from '@react-three/drei';
 import * as THREE from 'three';
 import { DuskAtmosphere } from './DuskAtmosphere';
 import { RainAndPuddles } from './RainAndPuddles';
@@ -48,6 +49,7 @@ export const MotelScene: React.FC = () => {
           }}
         >
           <color attach="background" args={['#1c1826']} />
+          <SoftShadows size={24} samples={12} focus={0.5} />
           <Suspense fallback={null}>
             <DuskAtmosphere />
             <Route66World />
