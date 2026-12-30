@@ -6,113 +6,67 @@ import { useGameStore } from '../state/gameStore';
 import { inputState } from '../core/InputState';
 import { CLOUD_PUFF_URL } from '../core/PBRTextures';
 
-const HDRI_DUSK_URL = '/textures/ph/skies/qwantani_dusk_2_puresky_2k.hdr';
+const HDRI_DAY_URL = '/textures/ph/skies/qwantani_dusk_2_puresky_2k.hdr';
+const HDRI_DUSK_URL = '/textures/ph/skies/belfast_sunset_puresky_2k.hdr';
+const HDRI_NIGHT_URL = '/textures/ph/skies/kloppenheim_02_puresky_2k.hdr';
+
+useEnvironment.preload({ files: HDRI_DAY_URL });
 useEnvironment.preload({ files: HDRI_DUSK_URL });
+useEnvironment.preload({ files: HDRI_NIGHT_URL });
 
-const SKY_VERT = `
-  varying vec3 vWorldDir;
-  void main() {
-    vec4 wp = modelMatrix * vec4(position, 1.0);
-    vWorldDir = normalize(position);
-    gl_Position = projectionMatrix * viewMatrix * wp;
-  }
-`;
-
-const SKY_FRAG = `
-  uniform vec3 uHorizon;
-  uniform vec3 uMid;
-  uniform vec3 uZenith;
-  uniform vec3 uSunDir;
-  uniform float uSunGlow;
-  uniform float uStarAlpha;
-  varying vec3 vWorldDir;
-
-  float hash(vec3 p) {
-    p = fract(p * 0.3183099 + 0.1);
-    p *= 17.0;
-    return fract(p.x * p.y * p.z * (p.x + p.y + p.z));
-  }
-
-  void main() {
-    vec3 dir = normalize(vWorldDir);
-    float h = clamp(dir.y, 0.0, 1.0);
-    float lowBand = smoothstep(0.0, 0.24, h);
-    float highBand = smoothstep(0.18, 0.85, h);
-
-    vec3 col = mix(uHorizon, uMid, lowBand);
-    col = mix(col, uZenith, highBand);
-
-    // Subtle setting sun glow along horizon (always guard pow base!)
-    float sunAmt = max(0.0, dot(dir, normalize(uSunDir)));
-    col += uHorizon * pow(max(0.0001, sunAmt), 9.0) * (0.48 * uSunGlow);
-    col += vec3(1.0, 0.86, 0.68) * pow(max(0.0001, sunAmt), 80.0) * (0.75 * uSunGlow);
-
-    // Subtle evening stars near zenith
-    if (uStarAlpha > 0.01 && h > 0.16) {
-      vec3 grid = floor(dir * 260.0);
-      float s = hash(grid);
-      float star = smoothstep(0.9965, 1.0, s) * smoothstep(0.16, 0.55, h);
-      col += vec3(0.85, 0.90, 1.0) * star * uStarAlpha;
-    }
-
-    gl_FragColor = vec4(col, 1.0);
-  }
-`;
-
+// "One strong light, everything else weak" — grazing front-left sun gives every stucco wall, car & person a bright side and a dark side!
 const PALETTES = {
   DAY: {
-    horizon: new THREE.Color('#c8c1b2'),
-    mid: new THREE.Color('#809db8'),
-    zenith: new THREE.Color('#3b5f8c'),
-    fog: new THREE.Color('#9ea4ac'),
-    fogDensity: 0.0085,
-    sunColor: new THREE.Color('#ffeed2'),
-    sunInt: 2.75,
-    hemiSky: new THREE.Color('#b6cfe8'),
-    hemiGround: new THREE.Color('#5a5042'),
-    hemiInt: 0.68,
-    envInt: 0.65,
-    sunGlow: 0.65,
-    starAlpha: 0.0,
-    sunOffset: new THREE.Vector3(-28, 30, -34),
+    fog: new THREE.Color('#686461'),
+    fogDensity: 0.0055,
+    sunColor: new THREE.Color('#ffeed4'),
+    sunInt: 3.1,
+    hemiSky: new THREE.Color('#9eb8d6'),
+    hemiGround: new THREE.Color('#4f463a'),
+    hemiInt: 0.56,
+    bgInt: 0.85,
+    envInt: 0.58,
+    sunOffset: new THREE.Vector3(-34, 24, 26),
   },
   DUSK: {
-    horizon: new THREE.Color('#e07b47'),
-    mid: new THREE.Color('#5e4469'),
-    zenith: new THREE.Color('#131936'),
-    fog: new THREE.Color('#2d2538'),
-    fogDensity: 0.0125,
-    sunColor: new THREE.Color('#ffaa6e'),
-    sunInt: 2.25,
-    hemiSky: new THREE.Color('#7488bd'),
-    hemiGround: new THREE.Color('#47372d'),
-    hemiInt: 0.72,
-    envInt: 0.56,
-    sunGlow: 1.0,
-    starAlpha: 0.55,
-    sunOffset: new THREE.Vector3(-34, 11, -30),
+    fog: new THREE.Color('#4a3c3c'),
+    fogDensity: 0.0075,
+    sunColor: new THREE.Color('#ffc488'),
+    sunInt: 3.4,
+    hemiSky: new THREE.Color('#7d8ea6'),
+    hemiGround: new THREE.Color('#382d24'),
+    hemiInt: 0.34,
+    bgInt: 0.86,
+    envInt: 0.44,
+    sunOffset: new THREE.Vector3(-42, 13, 26),
   },
   NIGHT: {
-    horizon: new THREE.Color('#242b3c'),
-    mid: new THREE.Color('#151b2b'),
-    zenith: new THREE.Color('#090c16'),
-    fog: new THREE.Color('#121622'),
-    fogDensity: 0.016,
-    sunColor: new THREE.Color('#8fa9cc'),
-    sunInt: 1.25,
-    hemiSky: new THREE.Color('#2c3d5e'),
-    hemiGround: new THREE.Color('#18191f'),
-    hemiInt: 0.44,
-    envInt: 0.28,
-    sunGlow: 0.22,
-    starAlpha: 0.95,
-    sunOffset: new THREE.Vector3(24, 22, -26),
+    fog: new THREE.Color('#111620'),
+    fogDensity: 0.0115,
+    sunColor: new THREE.Color('#9cb4d6'),
+    sunInt: 1.55,
+    hemiSky: new THREE.Color('#2c3c58'),
+    hemiGround: new THREE.Color('#16181d'),
+    hemiInt: 0.32,
+    bgInt: 0.26,
+    envInt: 0.3,
+    sunOffset: new THREE.Vector3(-28, 18, 22),
   },
 };
 
+/**
+ * Photographed Sky (#11) & One Strong Low Sun (#1):
+ *   - Uses the exact same real 2K Poly Haven HDRI photo for BOTH scene.background AND scene.environment.
+ *   - Zero synthetic purple-magenta sky dome sphere!
+ *   - Horizon-matched fogExp2 so distant desert mesas fade cleanly with zero milky veil on near props.
+ */
 export const DuskAtmosphere: React.FC = () => {
   const { scene } = useThree();
-  const envTex = useEnvironment({ files: HDRI_DUSK_URL });
+  const timePhase = useGameStore((s) => s.timePhase);
+
+  const dayEnv = useEnvironment({ files: HDRI_DAY_URL });
+  const duskEnv = useEnvironment({ files: HDRI_DUSK_URL });
+  const nightEnv = useEnvironment({ files: HDRI_NIGHT_URL });
   const mistTex = useTexture(CLOUD_PUFF_URL);
 
   const keyLightRef = useRef<THREE.DirectionalLight>(null);
@@ -120,63 +74,51 @@ export const DuskAtmosphere: React.FC = () => {
   const fogRef = useRef<THREE.FogExp2>(null);
   const mistGroupRef = useRef<THREE.Group>(null);
   const keyTarget = useMemo(() => new THREE.Object3D(), []);
-  const curSunOffset = useRef(new THREE.Vector3(-34, 11, -30));
-
-  const skyUniforms = useMemo(
-    () => ({
-      uHorizon: { value: PALETTES.DUSK.horizon.clone() },
-      uMid: { value: PALETTES.DUSK.mid.clone() },
-      uZenith: { value: PALETTES.DUSK.zenith.clone() },
-      uSunDir: { value: new THREE.Vector3(-0.68, 0.2, -0.58).normalize() },
-      uSunGlow: { value: 1.0 },
-      uStarAlpha: { value: 0.55 },
-    }),
-    []
-  );
+  const curSunOffset = useRef(new THREE.Vector3(-38, 12, 24));
 
   const mistPlanes = useMemo(
     () =>
-      Array.from({ length: 14 }, (_, i) => ({
-        x: -36 + (i % 7) * 12 + (Math.random() - 0.5) * 4,
-        y: 0.55 + (i % 3) * 0.45,
-        z: 4 + Math.floor(i / 7) * 12 + (Math.random() - 0.5) * 4,
-        scale: 12 + (i % 4) * 3.5,
-        speed: 0.35 + (i % 3) * 0.14,
+      Array.from({ length: 10 }, (_, i) => ({
+        x: -36 + (i % 5) * 18 + (Math.random() - 0.5) * 5,
+        y: 0.45 + (i % 2) * 0.4,
+        z: 10 + Math.floor(i / 5) * 18 + (Math.random() - 0.5) * 4,
+        scale: 15 + (i % 3) * 4,
+        speed: 0.25 + (i % 3) * 0.1,
       })),
     []
   );
 
   useEffect(() => {
-    scene.environment = envTex;
+    const tex = timePhase === 'DAY' ? dayEnv : timePhase === 'NIGHT' ? nightEnv : duskEnv;
+    scene.environment = tex;
+    scene.background = tex;
+    scene.backgroundBlurriness = 0.015;
+    scene.backgroundIntensity = PALETTES[timePhase].bgInt;
+  }, [scene, timePhase, dayEnv, duskEnv, nightEnv]);
+
+  useEffect(() => {
     scene.add(keyTarget);
     if (keyLightRef.current) keyLightRef.current.target = keyTarget;
     return () => {
       scene.remove(keyTarget);
     };
-  }, [scene, envTex, keyTarget]);
+  }, [scene, keyTarget]);
 
   useFrame((_, rawDt) => {
     const dt = Math.min(0.05, rawDt);
-    const k = 1 - Math.exp(-3.2 * dt);
+    const k = 1 - Math.exp(-3.5 * dt);
     const phase = useGameStore.getState().timePhase;
     const p = PALETTES[phase];
     const event = useGameStore.getState().activeEvent;
-    const stormDim = event === 'power_outage' ? 0.58 : 1.0;
-
-    skyUniforms.uHorizon.value.lerp(p.horizon, k);
-    skyUniforms.uMid.value.lerp(p.mid, k);
-    skyUniforms.uZenith.value.lerp(p.zenith, k);
-    skyUniforms.uSunGlow.value += (p.sunGlow - skyUniforms.uSunGlow.value) * k;
-    skyUniforms.uStarAlpha.value += (p.starAlpha - skyUniforms.uStarAlpha.value) * k;
+    const stormDim = event === 'power_outage' ? 0.65 : 1.0;
 
     curSunOffset.current.lerp(p.sunOffset, k);
-    skyUniforms.uSunDir.value.copy(curSunOffset.current).normalize();
-
     scene.environmentIntensity += (p.envInt * stormDim - scene.environmentIntensity) * k;
+    scene.backgroundIntensity += (p.bgInt * (event === 'route66_storm' ? 0.72 : 1.0) - scene.backgroundIntensity) * k;
 
     if (fogRef.current) {
       fogRef.current.color.lerp(p.fog, k);
-      const tDens = event === 'route66_storm' ? p.fogDensity * 1.45 : p.fogDensity;
+      const tDens = event === 'route66_storm' ? p.fogDensity * 1.35 : p.fogDensity;
       fogRef.current.density += (tDens - fogRef.current.density) * k;
     }
 
@@ -207,57 +149,45 @@ export const DuskAtmosphere: React.FC = () => {
       for (let i = 0; i < mistGroupRef.current.children.length; i++) {
         const ch = mistGroupRef.current.children[i];
         const m = mistPlanes[i];
-        ch.position.x = -42 + ((m.x + 42 + t * m.speed * 1.4) % 84);
+        ch.position.x = -46 + ((m.x + 46 + t * m.speed * 1.3) % 92);
       }
     }
   });
 
   return (
     <group>
-      <fogExp2 ref={fogRef} attach="fog" args={['#2d2538', 0.0135]} />
+      <fogExp2 ref={fogRef} attach="fog" args={['#423738', 0.0085]} />
 
-      {/* Custom Twilight Sky Dome */}
-      <mesh scale={190} renderOrder={-10}>
-        <sphereGeometry args={[1, 32, 20]} />
-        <shaderMaterial
-          vertexShader={SKY_VERT}
-          fragmentShader={SKY_FRAG}
-          uniforms={skyUniforms}
-          side={THREE.BackSide}
-          depthWrite={false}
-        />
-      </mesh>
+      <hemisphereLight ref={hemiRef} args={['#7d8ca3', '#3a3128', 0.38]} />
 
-      <hemisphereLight ref={hemiRef} args={['#6476a6', '#362922', 0.52]} />
-
-      {/* One strong directional dusk sun casting crisp texel-snapped soft shadows */}
+      {/* One strong low dusk sun casting crisp texel-snapped soft shadows */}
       <directionalLight
         ref={keyLightRef}
-        position={[-34, 11, -30]}
-        intensity={2.15}
-        color="#ffaa6e"
+        position={[-38, 12, 24]}
+        intensity={2.85}
+        color="#ffba80"
         castShadow
         shadow-mapSize={[2048, 2048]}
         shadow-bias={-0.0004}
         shadow-normalBias={0.03}
-        shadow-camera-left={-36}
-        shadow-camera-right={36}
-        shadow-camera-top={32}
-        shadow-camera-bottom={-32}
+        shadow-camera-left={-38}
+        shadow-camera-right={38}
+        shadow-camera-top={34}
+        shadow-camera-bottom={-34}
         shadow-camera-near={2}
-        shadow-camera-far={120}
+        shadow-camera-far={130}
       />
 
-      {/* Low-lying drifting volumetric mist layers */}
+      {/* Subtle distant low-lying ground mist (never obscures near hero) */}
       <group ref={mistGroupRef}>
         {mistPlanes.map((m, idx) => (
-          <mesh key={idx} position={[m.x, m.y, m.z]} rotation={[-Math.PI / 2, 0, idx * 0.6]}>
-            <planeGeometry args={[m.scale, m.scale * 0.55]} />
+          <mesh key={idx} position={[m.x, m.y, m.z]} rotation={[-Math.PI / 2, 0, idx * 0.55]}>
+            <planeGeometry args={[m.scale, m.scale * 0.5]} />
             <meshBasicMaterial
               map={mistTex}
-              color="#7a6d85"
+              color="#6d6466"
               transparent
-              opacity={0.08}
+              opacity={0.045}
               depthWrite={false}
             />
           </mesh>

@@ -12,7 +12,11 @@ export type PBRKey =
   | 'planks'
   | 'wood'
   | 'brick'
-  | 'marble';
+  | 'marble'
+  | 'stucco'
+  | 'peeling'
+  | 'corrugated'
+  | 'rust';
 
 const SLUG_MAP: Record<PBRKey, string> = {
   asphalt: 'asphalt_02',
@@ -27,6 +31,10 @@ const SLUG_MAP: Record<PBRKey, string> = {
   wood: 'wood_floor_worn',
   brick: 'red_brick_03',
   marble: 'marble_01',
+  stucco: 'concrete_wall_008',
+  peeling: 'peeling_painted_wall',
+  corrugated: 'corrugated_iron',
+  rust: 'rusty_metal_02',
 };
 
 const loader = new THREE.TextureLoader();
@@ -267,8 +275,8 @@ export function getCobwebTexture(): THREE.CanvasTexture {
   c.height = 256;
   const ctx = c.getContext('2d')!;
   ctx.clearRect(0, 0, 256, 256);
-  ctx.strokeStyle = 'rgba(215,212,204,0.6)';
-  ctx.lineWidth = 2;
+  ctx.strokeStyle = 'rgba(180,175,165,0.34)';
+  ctx.lineWidth = 1;
   for (let i = 0; i < 9; i++) {
     const a = (i / 8) * Math.PI * 0.5;
     ctx.beginPath();
@@ -289,6 +297,26 @@ export function getCobwebTexture(): THREE.CanvasTexture {
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   cachedCobwebTex = tex;
+  return tex;
+}
+
+let cachedContactShadowTex: THREE.CanvasTexture | null = null;
+export function getContactShadowTexture(): THREE.CanvasTexture {
+  if (cachedContactShadowTex) return cachedContactShadowTex;
+  const c = document.createElement('canvas');
+  c.width = 256;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createRadialGradient(128, 128, 18, 128, 128, 122);
+  g.addColorStop(0.0, 'rgba(6, 7, 10, 0.72)');
+  g.addColorStop(0.45, 'rgba(6, 7, 10, 0.42)');
+  g.addColorStop(0.78, 'rgba(6, 7, 10, 0.12)');
+  g.addColorStop(1.0, 'rgba(6, 7, 10, 0.0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, 256, 256);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedContactShadowTex = tex;
   return tex;
 }
 

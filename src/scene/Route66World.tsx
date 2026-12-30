@@ -12,6 +12,7 @@ import { useGameStore } from '../state/gameStore';
 import { inputState } from '../core/InputState';
 import {
   getCobwebTexture,
+  getContactShadowTexture,
   getHighwayStripeTexture,
   getMotelSignFaceTexture,
   getParkingBayTexture,
@@ -22,7 +23,7 @@ import {
 import { PHProp } from './PolyHavenModels';
 import { ClassicSedan, FurnitureMesh } from './FurnitureAndProps';
 
-const GRASS_COUNT = 2600;
+const GRASS_COUNT = 2200;
 
 const GRASS_VERT = `
   uniform float uTime;
@@ -32,10 +33,10 @@ const GRASS_VERT = `
     vec3 p = position;
     vec4 wp = instanceMatrix * vec4(p, 1.0);
     float bend = pow(max(0.0001, uv.y), 2.0);
-    float gust = sin(uTime * 1.9 + wp.x * 0.25 + wp.z * 0.18) * 0.11
-               + sin(uTime * 3.7 + wp.x * 0.9) * 0.035;
+    float gust = sin(uTime * 1.65 + wp.x * 0.25 + wp.z * 0.18) * 0.09
+               + sin(uTime * 3.4 + wp.x * 0.85) * 0.03;
     p.x += gust * bend;
-    p.z += gust * 0.45 * bend;
+    p.z += gust * 0.4 * bend;
     gl_Position = projectionMatrix * viewMatrix * modelMatrix * instanceMatrix * vec4(p, 1.0);
   }
 `;
@@ -43,9 +44,8 @@ const GRASS_VERT = `
 const GRASS_FRAG = `
   varying float vH;
   void main() {
-    // Realistic dull dry desert sage in LINEAR space (zero glowing white spikes!)
-    vec3 rootCol = vec3(0.025, 0.028, 0.015);
-    vec3 tipCol = vec3(0.095, 0.082, 0.044);
+    vec3 rootCol = vec3(0.025, 0.026, 0.015);
+    vec3 tipCol = vec3(0.088, 0.078, 0.042);
     gl_FragColor = vec4(mix(rootCol, tipCol, vH), 1.0);
   }
 `;
@@ -53,8 +53,8 @@ const GRASS_FRAG = `
 const RoadsideGrass: React.FC = () => {
   const ref = useRef<THREE.InstancedMesh>(null);
   const geo = useMemo(() => {
-    const g = new THREE.PlaneGeometry(0.11, 0.55, 1, 3);
-    g.translate(0, 0.275, 0);
+    const g = new THREE.PlaneGeometry(0.1, 0.52, 1, 3);
+    g.translate(0, 0.26, 0);
     return g;
   }, []);
   const uniforms = useMemo(() => ({ uTime: { value: 0 } }), []);
@@ -70,13 +70,12 @@ const RoadsideGrass: React.FC = () => {
       return (seed - 1) / 2147483646;
     };
     while (placed < GRASS_COUNT) {
-      const x = -72 + rnd() * 144;
-      const z = rnd() > 0.35 ? -24 + rnd() * 11.5 : 30.8 + rnd() * 14;
-      // Keep clear of motel apron, highway, gas & diner pads
+      const x = -78 + rnd() * 156;
+      const z = rnd() > 0.35 ? -28 + rnd() * 14.5 : 30.8 + rnd() * 16;
       if (x > -24 && x < 26 && z > -13 && z < 18) continue;
       dummy.position.set(x, 0, z);
-      dummy.rotation.set(0, rnd() * Math.PI, (rnd() - 0.5) * 0.22);
-      const s = 0.65 + rnd() * 0.9;
+      dummy.rotation.set(0, rnd() * Math.PI, (rnd() - 0.5) * 0.2);
+      const s = 0.6 + rnd() * 0.85;
       dummy.scale.set(s, s, s);
       dummy.updateMatrix();
       mesh.setMatrixAt(placed, dummy.matrix);
@@ -101,11 +100,106 @@ const RoadsideGrass: React.FC = () => {
   );
 };
 
+// Subtle distant Southwest horizon mesas (far back so they let the real HDRI sky breathe!)
+const DesertMesas: React.FC = () => {
+  const mesas = useMemo(
+    () => [
+      { pos: [-118, 4.5, -135] as [number, number, number], rTop: 26, rBot: 48, h: 10, rotY: 0.3, col: '#4a3d36' },
+      { pos: [-45, 5.2, -155] as [number, number, number], rTop: 34, rBot: 64, h: 12, rotY: 0.9, col: '#493c36' },
+      { pos: [35, 4.8, -160] as [number, number, number], rTop: 36, rBot: 68, h: 11, rotY: 1.4, col: '#473a35' },
+      { pos: [115, 4.5, -135] as [number, number, number], rTop: 28, rBot: 50, h: 10, rotY: 0.6, col: '#453833' },
+      { pos: [148, 5.0, -18] as [number, number, number], rTop: 26, rBot: 50, h: 12, rotY: 2.1, col: '#423631' },
+      { pos: [-148, 5.0, -18] as [number, number, number], rTop: 26, rBot: 50, h: 12, rotY: 1.8, col: '#453832' },
+    ],
+    []
+  );
+
+  return (
+    <group>
+      {mesas.map((m, i) => (
+        <mesh key={i} position={m.pos} rotation={[0, m.rotY, 0]}>
+          <cylinderGeometry args={[m.rTop, m.rBot, m.h, 12]} />
+          <meshStandardMaterial color={m.col} roughness={0.98} metalness={0} />
+        </mesh>
+      ))}
+    </group>
+  );
+};
+
+// Classic Route 66 wooden telephone poles along far north easement (Z = -19.5 — NEVER blocks camera!)
+const HighwayPowerLines: React.FC = () => {
+  const poleXs = useMemo(() => [-62, -38, -14, 10, 34, 58], []);
+  const barkTex = useMemo(() => getPBRSet('bark', 1, 3), []);
+
+  const lineGeos = useMemo(() => {
+    const geos: THREE.TubeGeometry[] = [];
+    for (let i = 0; i < poleXs.length - 1; i++) {
+      const x0 = poleXs[i];
+      const x1 = poleXs[i + 1];
+      for (const dz of [-0.65, 0.65]) {
+        const pts: THREE.Vector3[] = [];
+        for (let k = 0; k <= 8; k++) {
+          const u = k / 8;
+          const x = THREE.MathUtils.lerp(x0, x1, u);
+          const sag = Math.sin(u * Math.PI) * 0.52;
+          pts.push(new THREE.Vector3(x, 7.65 - sag, -19.5 + dz));
+        }
+        const curve = new THREE.CatmullRomCurve3(pts);
+        geos.push(new THREE.TubeGeometry(curve, 12, 0.016, 4, false));
+      }
+    }
+    return geos;
+  }, [poleXs]);
+
+  useEffect(() => {
+    return () => {
+      lineGeos.forEach((g) => g.dispose());
+    };
+  }, [lineGeos]);
+
+  return (
+    <group>
+      {poleXs.map((px, i) => (
+        <group key={i} position={[px, 0, -19.5]}>
+          <mesh position={[0, 4.0, 0]} castShadow>
+            <cylinderGeometry args={[0.1, 0.13, 8.0, 8]} />
+            <meshStandardMaterial map={barkTex.map} color="#4e3c2d" roughness={0.94} />
+          </mesh>
+          <mesh position={[0, 7.55, 0]} castShadow>
+            <boxGeometry args={[0.12, 0.14, 1.8]} />
+            <meshStandardMaterial map={barkTex.map} color="#473628" roughness={0.92} />
+          </mesh>
+        </group>
+      ))}
+      {lineGeos.map((g, i) => (
+        <mesh key={i} geometry={g}>
+          <meshBasicMaterial color="#181718" />
+        </mesh>
+      ))}
+    </group>
+  );
+};
+
+const ContactBlob: React.FC<{ pos: [number, number, number]; size?: number; opacity?: number }> = ({
+  pos,
+  size = 1.2,
+  opacity = 0.72,
+}) => {
+  const shadowTex = useMemo(() => getContactShadowTexture(), []);
+  return (
+    <mesh position={[pos[0], pos[1] + 0.014, pos[2]]} rotation={[-Math.PI / 2, 0, 0]}>
+      <planeGeometry args={[size, size]} />
+      <meshBasicMaterial map={shadowTex} transparent depthWrite={false} opacity={opacity} />
+    </mesh>
+  );
+};
+
 const NeonTotemSign: React.FC<{ billboardOn: boolean }> = ({ billboardOn }) => {
   const signTex = useMemo(() => getMotelSignFaceTexture(), []);
   const vacOnTex = useMemo(() => getVacancyTextTexture(true), []);
   const vacOffTex = useMemo(() => getVacancyTextTexture(false), []);
-  const concreteTex = useMemo(() => getPBRSet('concrete', 1, 1), []);
+  const concreteTex = useMemo(() => getPBRSet('stucco', 1, 1), []);
+  const rustTex = useMemo(() => getPBRSet('rust', 1, 2), []);
   const vacMatRef = useRef<THREE.MeshStandardMaterial>(null);
   const pointRef = useRef<THREE.PointLight>(null);
   const blinkStateRef = useRef(true);
@@ -122,44 +216,44 @@ const NeonTotemSign: React.FC<{ billboardOn: boolean }> = ({ billboardOn }) => {
         vacMatRef.current.emissiveMap = showC ? vacOnTex : vacOffTex;
         vacMatRef.current.needsUpdate = true;
       }
-      vacMatRef.current.emissiveIntensity = outage ? 0.06 : 1.55 * flicker;
+      vacMatRef.current.emissiveIntensity = outage ? 0.06 : 1.45 * flicker;
     }
-    if (pointRef.current) pointRef.current.intensity = outage ? 0.35 : 5.6 * flicker;
+    if (pointRef.current) pointRef.current.intensity = outage ? 0.35 : 5.2 * flicker;
   });
 
   return (
     <group position={[-12.5, 0, 13.5]}>
-      {/* Textured Concrete plinth */}
+      <ContactBlob pos={[0, 0, 0]} size={3.6} opacity={0.85} />
+      {/* Weathered concrete plinth */}
       <mesh position={[0, 0.42, 0]} castShadow receiveShadow>
         <boxGeometry args={[2.3, 0.84, 1.35]} />
         <meshStandardMaterial
           map={concreteTex.map}
           normalMap={concreteTex.normalMap}
           roughnessMap={concreteTex.roughnessMap}
-          color="#6e6b65"
-          roughness={0.92}
+          color="#7c756c"
+          roughness={0.94}
         />
       </mesh>
-      {/* Twin steel poles (height lowered so full sign frames nicely in Shot 1) */}
+      {/* Twin rusty steel I-poles */}
       {[-0.78, 0.78].map((px, i) => (
         <mesh key={i} position={[px, 3.25, 0]} castShadow>
           <cylinderGeometry args={[0.095, 0.12, 6.0, 12]} />
-          <meshStandardMaterial color="#2a2f36" metalness={0.78} roughness={0.44} />
+          <meshStandardMaterial map={rustTex.map} normalMap={rustTex.normalMap} color="#4d3d35" metalness={0.62} roughness={0.68} />
         </mesh>
       ))}
       {/* Main sign cabinet */}
       <mesh position={[0, 5.2, 0]} castShadow>
         <boxGeometry args={[4.5, 2.25, 0.46]} />
-        <meshStandardMaterial color="#22262f" metalness={0.5} roughness={0.54} />
+        <meshStandardMaterial map={rustTex.map} color="#28292e" metalness={0.55} roughness={0.6} />
       </mesh>
-      {/* Sign front & back faces */}
       <mesh position={[0, 5.2, 0.24]}>
         <planeGeometry args={[4.3, 2.05]} />
         <meshStandardMaterial
           map={signTex}
           emissive="#ff9f66"
           emissiveMap={signTex}
-          emissiveIntensity={billboardOn ? 1.4 : 1.05}
+          emissiveIntensity={billboardOn ? 1.35 : 1.0}
           roughness={0.42}
         />
       </mesh>
@@ -169,14 +263,14 @@ const NeonTotemSign: React.FC<{ billboardOn: boolean }> = ({ billboardOn }) => {
           map={signTex}
           emissive="#ff9f66"
           emissiveMap={signTex}
-          emissiveIntensity={0.95}
+          emissiveIntensity={0.9}
           roughness={0.42}
         />
       </mesh>
       {/* Lower "VACANCY" neon marquee with flickering broken C */}
       <mesh position={[0, 3.55, 0]} castShadow>
         <boxGeometry args={[3.55, 0.86, 0.36]} />
-        <meshStandardMaterial color="#181c22" metalness={0.45} roughness={0.5} />
+        <meshStandardMaterial map={rustTex.map} color="#1f1e20" metalness={0.5} roughness={0.6} />
       </mesh>
       <mesh position={[0, 3.55, 0.19]}>
         <planeGeometry args={[3.35, 0.72]} />
@@ -185,10 +279,10 @@ const NeonTotemSign: React.FC<{ billboardOn: boolean }> = ({ billboardOn }) => {
           map={vacOnTex}
           emissive="#ff7b5e"
           emissiveMap={vacOnTex}
-          emissiveIntensity={1.55}
+          emissiveIntensity={1.45}
         />
       </mesh>
-      <pointLight ref={pointRef} position={[0, 4.4, 2.0]} color="#ff9054" intensity={5.6} distance={22} decay={2} />
+      <pointLight ref={pointRef} position={[0, 4.4, 2.2]} color="#ff9054" intensity={5.2} distance={22} decay={2} />
     </group>
   );
 };
@@ -201,24 +295,18 @@ const MovingHighwayTraffic: React.FC<{ trafficBoost: boolean }> = ({ trafficBoos
   useFrame(() => {
     const t = inputState.simTime;
     const speedMult = trafficBoost ? 1.3 : 1.0;
-    if (car1Ref.current) {
-      car1Ref.current.position.x = -80 + ((t * 14 * speedMult) % 160);
-    }
-    if (car2Ref.current) {
-      car2Ref.current.position.x = 80 - ((t * 12.5 * speedMult + 42) % 160);
-    }
-    if (car3Ref.current) {
-      car3Ref.current.position.x = -80 + ((t * 16.5 * speedMult + 95) % 160);
-    }
+    if (car1Ref.current) car1Ref.current.position.x = -80 + ((t * 14 * speedMult) % 160);
+    if (car2Ref.current) car2Ref.current.position.x = 80 - ((t * 12.5 * speedMult + 42) % 160);
+    if (car3Ref.current) car3Ref.current.position.x = -80 + ((t * 16.5 * speedMult + 95) % 160);
   });
 
   return (
     <group>
       <group ref={car1Ref} position={[-20, 0, 21.8]}>
-        <ClassicSedan color="#4e5d6b" position={[0, 0, 0]} rotationY={Math.PI / 2} headlightsOn />
+        <ClassicSedan color="#4b5864" position={[0, 0, 0]} rotationY={Math.PI / 2} headlightsOn />
       </group>
       <group ref={car2Ref} position={[25, 0, 26.2]}>
-        <ClassicSedan color="#78413a" position={[0, 0, 0]} rotationY={-Math.PI / 2} headlightsOn />
+        <ClassicSedan color="#6e3e36" position={[0, 0, 0]} rotationY={-Math.PI / 2} headlightsOn />
       </group>
       <group ref={car3Ref} position={[-55, 0, 21.8]}>
         <ClassicSedan color="#353942" position={[0, 0, 0]} rotationY={Math.PI / 2} headlightsOn />
@@ -235,12 +323,21 @@ const MotelRoomUnit: React.FC<{
 }> = ({ room, centerX, centerZ, isCurrentRoom }) => {
   const wallDef = WALL_STYLES[room.wallStyle];
   const floorDef = FLOOR_STYLES[room.floorStyle];
-  const wallTex = useMemo(() => getPBRSet(wallDef.textureKey, 2, 1), [wallDef.textureKey]);
+  const wallTexKey = room.wallStyle === 'ruined' ? 'peeling' : wallDef.textureKey;
+  const wallTex = useMemo(() => getPBRSet(wallTexKey, 2, 1), [wallTexKey]);
   const floorTex = useMemo(() => getPBRSet(floorDef.textureKey, 2, 2), [floorDef.textureKey]);
-  const exteriorTex = useMemo(() => getPBRSet('concrete', 1, 1), []);
+  const exteriorTex = useMemo(() => getPBRSet('stucco', 1, 1), []);
+  const woodTex = useMemo(() => getPBRSet('planks', 1, 2), []);
   const cobwebTex = useMemo(() => getCobwebTexture(), []);
   const plaqueTex = useMemo(
-    () => makeTextSignTexture(`0${room.id}`, room.occupantId ? 'OCCUPIED' : room.archetype === 'Ruined' ? 'CLOSED' : 'OPEN', '#171b22', '#e8c48b', '#9cb2c4'),
+    () =>
+      makeTextSignTexture(
+        `0${room.id}`,
+        room.occupantId ? 'OCCUPIED' : room.archetype === 'Ruined' ? 'CLOSED' : 'OPEN',
+        '#171b22',
+        '#e8c48b',
+        '#9cb2c4'
+      ),
     [room.id, room.occupantId, room.archetype]
   );
 
@@ -274,57 +371,91 @@ const MotelRoomUnit: React.FC<{
           normalMap={floorTex.normalMap}
           roughnessMap={floorTex.roughnessMap}
           color={floorDef.tint}
-          roughness={floorDef.id === 'marble' ? 0.3 : 0.85}
+          roughness={floorDef.id === 'marble' ? 0.3 : 0.88}
         />
       </mesh>
 
-      {/* Back North Wall */}
+      {/* Back North Wall (oversized 5.1m width to eliminate corner sky slits!) */}
       <mesh position={[0, 1.6, -3.2]} castShadow receiveShadow>
-        <boxGeometry args={[4.8, 3.2, 0.22]} />
+        <boxGeometry args={[5.1, 3.2, 0.28]} />
         <meshStandardMaterial
           map={wallTex.map}
           normalMap={wallTex.normalMap}
           roughnessMap={wallTex.roughnessMap}
           color={wallDef.tint}
-          roughness={0.86}
+          roughness={0.88}
         />
+      </mesh>
+      {/* Interior baseboard molding along back & side walls */}
+      <mesh position={[0, 0.14, -3.05]}>
+        <boxGeometry args={[4.85, 0.14, 0.06]} />
+        <meshStandardMaterial color="#342b24" roughness={0.85} />
       </mesh>
 
       {/* West Interior Partition */}
       <mesh position={[-2.4, 1.6, 0]} castShadow receiveShadow>
-        <boxGeometry args={[0.2, 3.2, 6.4]} />
-        <meshStandardMaterial map={wallTex.map} normalMap={wallTex.normalMap} color={wallDef.tint} roughness={0.88} />
+        <boxGeometry args={[0.24, 3.2, 6.6]} />
+        <meshStandardMaterial map={wallTex.map} normalMap={wallTex.normalMap} color={wallDef.tint} roughness={0.9} />
+      </mesh>
+      {/* East Interior Partition closing corner seam tightly! */}
+      <mesh position={[2.4, 1.6, 0]} castShadow receiveShadow>
+        <boxGeometry args={[0.24, 3.2, 6.6]} />
+        <meshStandardMaterial map={wallTex.map} normalMap={wallTex.normalMap} color={wallDef.tint} roughness={0.9} />
       </mesh>
 
-      {/* Front South Wall split for wide 1.7m open doorway (independent exterior stucco!) */}
+      {/* Front South Exterior Wall (independent weathered stucco!) */}
       <mesh position={[-1.62, 1.6, 3.2]} castShadow receiveShadow>
         <boxGeometry args={[1.55, 3.2, 0.22]} />
-        <meshStandardMaterial map={exteriorTex.map} normalMap={exteriorTex.normalMap} color="#766d62" roughness={0.9} />
+        <meshStandardMaterial map={exteriorTex.map} normalMap={exteriorTex.normalMap} roughnessMap={exteriorTex.roughnessMap} color="#8c8070" roughness={0.92} />
       </mesh>
       <mesh position={[1.62, 1.6, 3.2]} castShadow receiveShadow>
         <boxGeometry args={[1.55, 3.2, 0.22]} />
-        <meshStandardMaterial map={exteriorTex.map} normalMap={exteriorTex.normalMap} color="#766d62" roughness={0.9} />
+        <meshStandardMaterial map={exteriorTex.map} normalMap={exteriorTex.normalMap} roughnessMap={exteriorTex.roughnessMap} color="#8c8070" roughness={0.92} />
       </mesh>
-      {/* Door header matching exterior stucco */}
+      {/* Matching lintel header */}
       <mesh position={[0, 2.75, 3.2]} castShadow>
         <boxGeometry args={[1.7, 0.9, 0.24]} />
-        <meshStandardMaterial map={exteriorTex.map} color="#5e574e" roughness={0.9} />
+        <meshStandardMaterial map={exteriorTex.map} normalMap={exteriorTex.normalMap} color="#837768" roughness={0.92} />
       </mesh>
-      {/* Open door frame trim */}
+      {/* Door frame trim & ajar weathered wooden door */}
       <mesh position={[-0.82, 1.15, 3.25]}>
         <boxGeometry args={[0.09, 2.3, 0.28]} />
-        <meshStandardMaterial color="#2f2924" roughness={0.7} />
+        <meshStandardMaterial color="#2f2924" roughness={0.78} />
       </mesh>
       <mesh position={[0.82, 1.15, 3.25]}>
         <boxGeometry args={[0.09, 2.3, 0.28]} />
-        <meshStandardMaterial color="#2f2924" roughness={0.7} />
+        <meshStandardMaterial color="#2f2924" roughness={0.78} />
       </mesh>
+      <group position={[-0.78, 1.12, 3.12]} rotation={[0, 1.18, 0]}>
+        <mesh position={[0.42, 0, 0]} castShadow receiveShadow>
+          <boxGeometry args={[0.84, 2.18, 0.06]} />
+          <meshStandardMaterial map={woodTex.map} color="#5e4938" roughness={0.82} />
+        </mesh>
+        <mesh position={[0.74, -0.04, 0.05]}>
+          <sphereGeometry args={[0.032, 10, 8]} />
+          <meshStandardMaterial color="#b99358" metalness={0.85} roughness={0.28} />
+        </mesh>
+      </group>
 
-      {/* Exterior glowing room plaque */}
+      {/* Exterior glowing room plaque + muted warm iron cage porch sconce */}
       <mesh position={[-1.4, 1.75, 3.34]}>
         <planeGeometry args={[0.72, 0.34]} />
-        <meshStandardMaterial map={plaqueTex} emissive="#c8a46b" emissiveMap={plaqueTex} emissiveIntensity={0.35} />
+        <meshStandardMaterial map={plaqueTex} emissive="#c8a46b" emissiveMap={plaqueTex} emissiveIntensity={0.32} />
       </mesh>
+      <group position={[1.38, 2.22, 3.36]}>
+        <mesh>
+          <boxGeometry args={[0.18, 0.28, 0.14]} />
+          <meshStandardMaterial color="#23201e" roughness={0.72} metalness={0.75} />
+        </mesh>
+        <mesh position={[0, 0, 0.045]}>
+          <boxGeometry args={[0.1, 0.18, 0.08]} />
+          <meshStandardMaterial
+            color="#e6b87c"
+            emissive="#e09446"
+            emissiveIntensity={outage ? 0.05 : 1.05}
+          />
+        </mesh>
+      </group>
 
       {/* Back window with solid frame & mullions */}
       <group position={[1.35, 1.55, -3.07]}>
@@ -335,11 +466,11 @@ const MotelRoomUnit: React.FC<{
         <mesh position={[0, 0, 0.06]}>
           <planeGeometry args={[1.14, 1.0]} />
           <meshStandardMaterial
-            color="#1c2736"
-            emissive={room.occupantId ? '#ffaa62' : '#2a3d54'}
-            emissiveIntensity={room.occupantId ? 0.52 : 0.2}
-            roughness={0.18}
-            metalness={0.55}
+            color="#1a2430"
+            emissive={room.occupantId ? '#ffaa62' : '#25364a'}
+            emissiveIntensity={room.occupantId ? 0.45 : 0.16}
+            roughness={0.14}
+            metalness={0.7}
           />
         </mesh>
         <mesh position={[0, 0, 0.075]}>
@@ -361,9 +492,8 @@ const MotelRoomUnit: React.FC<{
           emissiveIntensity={outage ? 0.05 : room.powerFixed ? 1.4 : 0.55}
         />
       </mesh>
-      {/* Budgeted warm point light only for current/occupied/room 1 to keep FPS locked at 60 */}
       {!outage && (isCurrentRoom || room.id === 1 || room.occupantId) && (
-        <pointLight position={[0, 2.6, 0]} color={bulbColor} intensity={room.powerFixed ? 3.8 : 1.7} distance={9} decay={2} />
+        <pointLight position={[0, 2.6, 0]} color={bulbColor} intensity={room.powerFixed ? 3.8 : 1.9} distance={10} decay={2} />
       )}
 
       {/* Room 04 Secret Floorboard Clue Marker */}
@@ -378,10 +508,20 @@ const MotelRoomUnit: React.FC<{
       {room.tasks.map((task) => {
         if (task.done) return null;
         if (task.kind === 'trash' && task.id.endsWith('t1')) {
-          return <PHProp key={task.id} name="trashbag" position={[task.x, 0.08, task.z]} scale={0.95} />;
+          return (
+            <group key={task.id} position={[task.x, 0.08, task.z]}>
+              <ContactBlob pos={[0, 0, 0]} size={0.85} opacity={0.8} />
+              <PHProp name="trashbag" position={[0, 0, 0]} scale={0.95} />
+            </group>
+          );
         }
         if (task.kind === 'trash') {
-          return <PHProp key={task.id} name="cardboard_box_01" position={[task.x, 0.08, task.z]} scale={1.1} rotation={[0, 0.4, 0]} />;
+          return (
+            <group key={task.id} position={[task.x, 0.08, task.z]}>
+              <ContactBlob pos={[0, 0, 0]} size={0.85} opacity={0.78} />
+              <PHProp name="cardboard_box_01" position={[0, 0, 0]} scale={1.1} rotation={[0, 0.4, 0]} />
+            </group>
+          );
         }
         if (task.kind === 'stain') {
           return (
@@ -394,16 +534,23 @@ const MotelRoomUnit: React.FC<{
         if (task.kind === 'cobweb') {
           return (
             <mesh key={task.id} position={[task.x, task.y, task.z]} rotation={[0, Math.PI / 4, 0]}>
-              <planeGeometry args={[0.9, 0.9]} />
-              <meshBasicMaterial map={cobwebTex} transparent opacity={0.75} side={THREE.DoubleSide} depthWrite={false} />
+              <planeGeometry args={[0.78, 0.78]} />
+              <meshBasicMaterial map={cobwebTex} transparent opacity={0.38} side={THREE.DoubleSide} depthWrite={false} />
             </mesh>
           );
         }
+        // Weathered nailed crossed window boards anchored cleanly to back window frame (x = 1.35)!
         return (
-          <mesh key={task.id} position={[task.x, task.y, task.z]} rotation={[0, 0, 0.18]} castShadow>
-            <boxGeometry args={[1.15, 0.18, 0.08]} />
-            <meshStandardMaterial color="#6e5339" roughness={0.9} />
-          </mesh>
+          <group key={task.id} position={[1.35, 1.55, -2.97]}>
+            <mesh rotation={[0, 0, 0.16]} castShadow>
+              <boxGeometry args={[1.42, 0.16, 0.05]} />
+              <meshStandardMaterial map={woodTex.map} color="#5e4936" roughness={0.92} />
+            </mesh>
+            <mesh position={[0, -0.22, 0.03]} rotation={[0, 0, -0.11]} castShadow>
+              <boxGeometry args={[1.38, 0.15, 0.05]} />
+              <meshStandardMaterial map={woodTex.map} color="#54402f" roughness={0.94} />
+            </mesh>
+          </group>
         );
       })}
 
@@ -414,12 +561,7 @@ const MotelRoomUnit: React.FC<{
 
       {/* Live Snap Preview Ghost when Tool 4 is active inside this room */}
       {isCurrentRoom && activeTool === 4 && (
-        <FurnitureMesh
-          id={selectedFurnitureId}
-          position={[0, 0.09, -1.2]}
-          rotation={furnitureRotation}
-          ghost
-        />
+        <FurnitureMesh id={selectedFurnitureId} position={[0, 0.09, -1.2]} rotation={furnitureRotation} ghost />
       )}
     </group>
   );
@@ -434,14 +576,19 @@ export const Route66World: React.FC = () => {
   const screen = useGameStore((s) => s.screen);
 
   const asphalt = useMemo(() => getPBRSet('asphalt', 12, 6), []);
-  const desertGround = useMemo(() => getPBRSet('ground', 22, 16), []);
+  const desertGround = useMemo(() => getPBRSet('ground', 26, 20), []);
   const concrete = useMemo(() => getPBRSet('concrete', 10, 3), []);
+  const stucco = useMemo(() => getPBRSet('stucco', 3, 1), []);
+  const brick = useMemo(() => getPBRSet('brick', 3, 1), []);
+  const corrugated = useMemo(() => getPBRSet('corrugated', 4, 2), []);
   const woodPBR = useMemo(() => getPBRSet('wood', 2, 2), []);
+  const rustPBR = useMemo(() => getPBRSet('rust', 2, 1), []);
   const highwayTex = useMemo(() => getHighwayStripeTexture(), []);
   const bayTex = useMemo(() => getParkingBayTexture(), []);
   const gasSignTex = useMemo(() => makeTextSignTexture('SUNSET FUEL', 'ROUTE 66 GAS · 24H', '#1d2228', '#ff9852', '#c8d6df'), []);
   const dinerSignTex = useMemo(() => makeTextSignTexture('STARLIGHT', 'ROAD DINER · PIE & COFFEE', '#1a2026', '#ff8070', '#84d8eb'), []);
   const officeSignTex = useMemo(() => makeTextSignTexture('OFFICE', 'CHECK-IN & KEYS', '#1b1d22', '#ffcf80', '#d0c4b2'), []);
+  const iceSignTex = useMemo(() => makeTextSignTexture('ICE', 'FILTERED · 24H', '#203242', '#9cd8f0', '#dfe8f0'), []);
   const billboardTex = useMemo(() => makeTextSignTexture('SUNSET MOTEL', 'EXIT NOW · VACANCY', '#201e24', '#ff9c5a', '#8fe2f5'), []);
 
   const currentRoomRef = useRef<number | null>(null);
@@ -459,21 +606,25 @@ export const Route66World: React.FC = () => {
     <group>
       {/* Vast Desert Ground */}
       <mesh position={[0, -0.04, 0]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[220, 140]} />
+        <planeGeometry args={[280, 220]} />
         <meshStandardMaterial
           map={desertGround.map}
           normalMap={desertGround.normalMap}
           roughnessMap={desertGround.roughnessMap}
-          color="#6e604f"
+          color="#6b5c4a"
           roughness={0.96}
         />
       </mesh>
 
+      {/* Distant Layered Southwest Desert Mesas */}
+      <DesertMesas />
+
       {/* Route 66 Highway */}
       <mesh position={[0, 0.005, 24]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
-        <planeGeometry args={[190, 12]} />
+        <planeGeometry args={[220, 12]} />
         <meshStandardMaterial map={highwayTex} roughness={0.62} metalness={0.08} />
       </mesh>
+      <HighwayPowerLines />
 
       {/* Motel Courtyard Asphalt Apron */}
       <mesh position={[2, 0.008, 7]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
@@ -482,16 +633,24 @@ export const Route66World: React.FC = () => {
           map={asphalt.map}
           normalMap={asphalt.normalMap}
           roughnessMap={asphalt.roughnessMap}
-          color="#52565c"
-          roughness={0.64}
+          color="#4f5256"
+          roughness={0.66}
         />
       </mesh>
+      {/* Flush Manhole Cover in Courtyard */}
+      <PHProp name="water_manhole_cover" position={[-4.5, 0.015, 8.8]} scale={1.1} castShadow={false} />
 
-      {/* Painted Parking Bays */}
+      {/* Painted Parking Bays + Concrete Wheel Stops */}
       <mesh position={[2.5, 0.014, 1.5]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[28, 10]} />
         <meshBasicMaterial map={bayTex} transparent depthWrite={false} />
       </mesh>
+      {[-8.0, -3.5, 1.0, 5.5, 10.0, 14.5].map((bx, i) => (
+        <mesh key={i} position={[bx, 0.075, -0.35]} castShadow receiveShadow>
+          <boxGeometry args={[1.85, 0.14, 0.22]} />
+          <meshStandardMaterial map={concrete.map} color="#827c73" roughness={0.94} />
+        </mesh>
+      ))}
 
       {/* Covered Concrete Walkway along Reception & Rooms 1..6 */}
       <mesh position={[2.2, 0.05, -2.5]} receiveShadow>
@@ -499,25 +658,30 @@ export const Route66World: React.FC = () => {
         <meshStandardMaterial
           map={concrete.map}
           normalMap={concrete.normalMap}
-          color="#787268"
-          roughness={0.86}
+          color="#787166"
+          roughness={0.88}
         />
       </mesh>
 
-      {/* Continuous Motel Roofline & Overhang Canopy */}
+      {/* Continuous Motel Roofline, Corrugated Fascia & Steel Posts */}
       <mesh position={[2.2, 3.35, -6.2]} castShadow receiveShadow>
         <boxGeometry args={[41.8, 0.36, 9.8]} />
-        <meshStandardMaterial color="#302b28" roughness={0.84} />
+        <meshStandardMaterial map={corrugated.map} normalMap={corrugated.normalMap} color="#3b332e" roughness={0.84} />
       </mesh>
-      {/* Fascia Trim */}
       <mesh position={[2.2, 3.22, -1.25]}>
         <boxGeometry args={[41.9, 0.22, 0.18]} />
-        <meshStandardMaterial color="#7e4f39" roughness={0.62} />
+        <meshStandardMaterial map={rustPBR.map} color="#7d4f38" roughness={0.72} />
       </mesh>
-      {/* Awning Support Steel Posts */}
+      {/* Roof Gutter Downspouts */}
+      {[-17.4, 2.2, 21.8].map((dx, i) => (
+        <mesh key={i} position={[dx, 1.65, -1.3]} castShadow>
+          <cylinderGeometry args={[0.045, 0.045, 3.3, 8]} />
+          <meshStandardMaterial color="#34383d" metalness={0.72} roughness={0.5} />
+        </mesh>
+      ))}
       {[-17.2, -11.4, -7.8, -2.8, 2.2, 7.2, 12.2, 17.2, 21.8].map((px, i) => (
         <mesh key={i} position={[px, 1.65, -1.45]} castShadow>
-          <cylinderGeometry args={[0.07, 0.07, 3.25, 10]} />
+          <cylinderGeometry args={[0.068, 0.068, 3.25, 10]} />
           <meshStandardMaterial color="#2a2d33" metalness={0.75} roughness={0.45} />
         </mesh>
       ))}
@@ -528,46 +692,36 @@ export const Route66World: React.FC = () => {
           <boxGeometry args={[9.2, 0.08, 6.4]} />
           <meshStandardMaterial map={woodPBR.map} normalMap={woodPBR.normalMap} color="#7c5b40" roughness={0.72} />
         </mesh>
-        {/* Back wall */}
         <mesh position={[0, 1.6, -3.2]} castShadow receiveShadow>
           <boxGeometry args={[9.2, 3.2, 0.24]} />
-          <meshStandardMaterial map={concrete.map} normalMap={concrete.normalMap} color="#a0927c" roughness={0.88} />
+          <meshStandardMaterial map={stucco.map} normalMap={stucco.normalMap} color="#9c8f7a" roughness={0.9} />
         </mesh>
-        {/* West solid exterior wall extending cleanly to floor/walkway */}
         <mesh position={[-4.55, 1.6, 0]} castShadow receiveShadow>
           <boxGeometry args={[0.28, 3.2, 6.6]} />
-          <meshStandardMaterial map={concrete.map} normalMap={concrete.normalMap} color="#8c7f6d" roughness={0.88} />
+          <meshStandardMaterial map={stucco.map} normalMap={stucco.normalMap} color="#8f8370" roughness={0.9} />
         </mesh>
-        {/* East partition connecting flush to Room 01 */}
         <mesh position={[4.55, 1.6, 0]} castShadow receiveShadow>
           <boxGeometry args={[0.24, 3.2, 6.6]} />
-          <meshStandardMaterial map={concrete.map} color="#7d7263" roughness={0.88} />
+          <meshStandardMaterial map={stucco.map} color="#847868" roughness={0.9} />
         </mesh>
-        {/* Front walls with recessed windows + doorway header (zero floating gap!) */}
         <mesh position={[-2.9, 1.6, 3.2]} castShadow>
           <boxGeometry args={[3.4, 3.2, 0.24]} />
-          <meshStandardMaterial map={concrete.map} normalMap={concrete.normalMap} color="#8a7c69" roughness={0.88} />
+          <meshStandardMaterial map={stucco.map} normalMap={stucco.normalMap} color="#8c8070" roughness={0.92} />
         </mesh>
         <mesh position={[2.9, 1.6, 3.2]} castShadow>
           <boxGeometry args={[3.4, 3.2, 0.24]} />
-          <meshStandardMaterial map={concrete.map} normalMap={concrete.normalMap} color="#8a7c69" roughness={0.88} />
+          <meshStandardMaterial map={stucco.map} normalMap={stucco.normalMap} color="#8c8070" roughness={0.92} />
         </mesh>
         <mesh position={[0, 2.75, 3.2]} castShadow>
           <boxGeometry args={[2.5, 0.9, 0.26]} />
-          <meshStandardMaterial map={concrete.map} color="#5e574e" roughness={0.9} />
+          <meshStandardMaterial map={stucco.map} color="#837768" roughness={0.92} />
         </mesh>
-        {/* Storefront glass windows with brass-dark mullions (realistic dusk dark glass) */}
+        {/* Storefront reflective dark glass with mullions */}
         {[-2.9, 2.9].map((wx, i) => (
           <group key={i} position={[wx, 1.45, 3.34]}>
             <mesh>
               <boxGeometry args={[2.2, 1.45, 0.06]} />
-              <meshStandardMaterial
-                color="#0f151d"
-                emissive="#4a3726"
-                emissiveIntensity={outage ? 0.02 : 0.08}
-                roughness={0.08}
-                metalness={0.92}
-              />
+              <meshStandardMaterial color="#0d1218" emissive="#423020" emissiveIntensity={outage ? 0.02 : 0.07} roughness={0.07} metalness={0.92} />
             </mesh>
             <mesh position={[0, 0, 0.04]}>
               <boxGeometry args={[0.06, 1.48, 0.04]} />
@@ -579,7 +733,6 @@ export const Route66World: React.FC = () => {
             </mesh>
           </group>
         ))}
-        {/* Doorway trim */}
         <mesh position={[-1.2, 1.15, 3.25]}>
           <boxGeometry args={[0.1, 2.3, 0.28]} />
           <meshStandardMaterial color="#2c2621" roughness={0.72} />
@@ -588,41 +741,34 @@ export const Route66World: React.FC = () => {
           <boxGeometry args={[0.1, 2.3, 0.28]} />
           <meshStandardMaterial color="#2c2621" roughness={0.72} />
         </mesh>
-        {/* Glowing OFFICE sign */}
-        <mesh position={[0, 3.72, 6.2]}>
+        {/* Glowing OFFICE sign lifted cleanly above roofline fascia! */}
+        <mesh position={[0, 4.02, 6.22]}>
           <planeGeometry args={[2.9, 0.92]} />
-          <meshStandardMaterial
-            map={officeSignTex}
-            emissive="#ffbc6e"
-            emissiveMap={officeSignTex}
-            emissiveIntensity={outage ? 0.08 : 1.15}
-          />
+          <meshStandardMaterial map={officeSignTex} emissive="#ffbc6e" emissiveMap={officeSignTex} emissiveIntensity={outage ? 0.08 : 1.05} />
         </mesh>
-        {/* Reception Check-In Desk */}
+        {/* Real Poly Haven Office Desk & Cabinet + Check-In Counter */}
+        <PHProp name="metal_office_desk" position={[2.6, 0.08, -1.6]} scale={1.0} />
+        <PHProp name="drawer_cabinet" position={[-3.4, 0.08, -2.3]} scale={1.0} />
         <mesh position={[-1.3, 0.54, -0.7]} castShadow receiveShadow>
           <boxGeometry args={[4.8, 1.05, 0.92]} />
           <meshStandardMaterial map={woodPBR.map} color="#5e402c" roughness={0.62} />
         </mesh>
-        {/* Computer Monitor & Ledger */}
         <mesh position={[-0.6, 1.32, -0.75]}>
           <boxGeometry args={[0.62, 0.42, 0.06]} />
           <meshStandardMaterial color="#1d2229" emissive="#4e809e" emissiveIntensity={outage ? 0 : 0.7} />
         </mesh>
-        {/* Warm lobby lamp */}
         <mesh position={[-2.3, 1.28, -0.7]}>
           <cylinderGeometry args={[0.14, 0.22, 0.24, 12]} />
-          <meshStandardMaterial color="#ffe4b5" emissive="#ffaa4f" emissiveIntensity={outage ? 0.05 : 1.6} />
+          <meshStandardMaterial color="#ffe4b5" emissive="#ffaa4f" emissiveIntensity={outage ? 0.05 : 1.5} />
         </mesh>
-        {/* Key rack & CCTV on back wall */}
         <mesh position={[-1.5, 1.85, -3.02]}>
           <boxGeometry args={[2.4, 0.85, 0.08]} />
           <meshStandardMaterial color="#3c2b20" roughness={0.7} />
         </mesh>
         <mesh position={[2.2, 1.9, -3.02]}>
           <boxGeometry args={[1.35, 0.85, 0.12]} />
-          <meshStandardMaterial color="#1a2026" emissive="#4d7a72" emissiveIntensity={outage ? 0 : 0.55} />
+          <meshStandardMaterial color="#1a2026" emissive="#4d7a72" emissiveIntensity={outage ? 0 : 0.5} />
         </mesh>
-        {/* Coffee Urn if Diner Coffee Bar synergy unlocked */}
         {synergyUpgrades.diner_coffee_bar && (
           <mesh position={[1.4, 1.28, -0.7]}>
             <cylinderGeometry args={[0.18, 0.2, 0.42, 14]} />
@@ -630,6 +776,24 @@ export const Route66World: React.FC = () => {
           </mesh>
         )}
         {!outage && <pointLight position={[0, 2.55, 0.3]} color="#ffbe78" intensity={5.4} distance={15} decay={2} />}
+      </group>
+
+      {/* Courtyard Weathered Enamel Ice Machine beside Reception (zero stark white box!) */}
+      <group position={[-8.35, 0.1, -3.85]}>
+        <ContactBlob pos={[0, 0, 0]} size={1.6} />
+        <mesh position={[0, 0.92, 0]} castShadow receiveShadow>
+          <boxGeometry args={[1.12, 1.84, 0.8]} />
+          <meshStandardMaterial map={concrete.map} color="#8a8f94" roughness={0.58} metalness={0.32} />
+        </mesh>
+        <mesh position={[0, 1.52, 0.415]}>
+          <planeGeometry args={[0.92, 0.34]} />
+          <meshStandardMaterial map={iceSignTex} emissive="#7cc0e0" emissiveMap={iceSignTex} emissiveIntensity={outage ? 0.05 : 0.72} />
+        </mesh>
+        {/* Front hinged ice chute */}
+        <mesh position={[0, 0.62, 0.41]}>
+          <boxGeometry args={[0.88, 0.56, 0.04]} />
+          <meshStandardMaterial color="#585e64" roughness={0.55} metalness={0.45} />
+        </mesh>
       </group>
 
       {/* Locked Basement Hatch behind Reception */}
@@ -648,46 +812,43 @@ export const Route66World: React.FC = () => {
 
       {/* 6 Renovatable Motel Rooms */}
       {ROOM_DEFS.map((def, i) => (
-        <MotelRoomUnit
-          key={def.id}
-          room={rooms[i]}
-          centerX={def.centerX}
-          centerZ={def.centerZ}
-          isCurrentRoom={curRoom === def.id}
-        />
+        <MotelRoomUnit key={def.id} room={rooms[i]} centerX={def.centerX} centerZ={def.centerZ} isCurrentRoom={curRoom === def.id} />
       ))}
 
       {/* Neon Totem Sign */}
       <NeonTotemSign billboardOn={synergyUpgrades.highway_billboard} />
 
-      {/* Courtyard Street Lamps (Real Poly Haven street_lamp_01 with warm glowing bulb cores!) */}
+      {/* Courtyard Street Lamps — bulb tucked INSIDE lantern glass housing (y = 3.12, tiny r = 0.065!) */}
       {[
         [-19.0, 0, 12.5],
         [4.0, 0, 13.8],
         [20.5, 0, 12.5],
       ].map(([x, y, z], i) => (
         <group key={i} position={[x, y, z]}>
+          <ContactBlob pos={[0, 0, 0]} size={1.1} />
           <PHProp name="street_lamp_01" position={[0, 0, 0]} scale={0.92} />
-          <mesh position={[0, 3.85, 0]}>
-            <sphereGeometry args={[0.16, 12, 12]} />
-            <meshStandardMaterial
-              color="#fff0d4"
-              emissive="#ffba68"
-              emissiveIntensity={outage ? 0.08 : 2.1}
-            />
+          <mesh position={[0, 3.12, 0]}>
+            <sphereGeometry args={[0.065, 10, 10]} />
+            <meshStandardMaterial color="#fff0d4" emissive="#ffb866" emissiveIntensity={outage ? 0.06 : 2.3} />
           </mesh>
           {!outage && i !== 1 && (
-            <pointLight position={[0, 4.1, 0]} color="#ffbe7a" intensity={4.5} distance={20} decay={2} />
+            <pointLight position={[0, 3.25, 0]} color="#ffbe7a" intensity={4.8} distance={20} decay={2} />
           )}
         </group>
       ))}
 
-      {/* Courtyard Props */}
-      <PHProp name="metal_trash_can" position={[-8.5, 0, 12.2]} scale={1.1} />
-      <PHProp name="Barrel_01" position={[-18.8, 0, -3.5]} scale={1.0} />
+      {/* Small Courtyard Details & Contact Shade (neatly tucked off driving lane!) */}
+      <ContactBlob pos={[-18.8, 0, -2.5]} size={1.3} />
+      <PHProp name="metal_trash_can" position={[-18.8, 0, -2.5]} scale={1.1} />
+      <ContactBlob pos={[23.2, 0, -4.0]} size={1.25} />
+      <PHProp name="Barrel_01" position={[23.2, 0, -4.0]} scale={1.0} />
+      <PHProp name="wooden_crate_01" position={[-19.6, 0, -3.6]} scale={1.0} rotation={[0, 0.4, 0]} />
+      <PHProp name="propane_tank" position={[23.2, 0, -7.2]} scale={1.0} />
+      <PHProp name="old_tyre" position={[23.8, 0, -3.0]} scale={1.0} rotation={[0, 0.6, 0]} />
+      <PHProp name="fire_hydrant" position={[-21.2, 0, 14.5]} scale={1.0} />
       <PHProp name="exterior_aircon_unit" position={[22.5, 0, -8.5]} rotation={[0, Math.PI / 2, 0]} scale={1.05} />
       <PHProp name="utility_box_01" position={[22.6, 0, -5.0]} rotation={[0, Math.PI / 2, 0]} scale={1.1} />
-      {/* Breaker Box warning LED during outage */}
+      <PHProp name="security_light" position={[22.4, 2.55, -5.0]} rotation={[0, Math.PI / 2, 0]} scale={1.0} />
       {outage && (
         <mesh position={[23.0, 1.45, -5.0]}>
           <sphereGeometry args={[0.14, 12, 12]} />
@@ -696,34 +857,29 @@ export const Route66World: React.FC = () => {
       )}
       <PHProp name="concrete_road_barrier" position={[-20.5, 0, 15.8]} scale={1.0} />
       <PHProp name="concrete_road_barrier" position={[21.5, 0, 15.8]} scale={1.0} />
+      {/* Chainlink fence perimeter flanking west & east lot */}
+      <PHProp name="modular_chainlink_fence" position={[-24.2, 0, -4.0]} rotation={[0, Math.PI / 2, 0]} scale={1.0} />
+      <PHProp name="modular_chainlink_fence" position={[24.6, 0, -4.0]} rotation={[0, Math.PI / 2, 0]} scale={1.0} />
 
-      {/* Parked Guest Cars (parked calmly with low amber parking lights — zero clipping cones!) */}
+      {/* Parked Guest Vintage Sedans */}
       {guests.map((g, idx) => {
         if (g.status === 'departed' || g.status === 'reported') return null;
         const def = GUESTS[idx];
         const bx = -8.0 + def.parkingBay * 4.5;
-        return (
-          <ClassicSedan
-            key={g.id}
-            color={def.carColor}
-            position={[bx, 0, 1.9]}
-            rotationY={Math.PI}
-            headlightsOn={false}
-          />
-        );
+        return <ClassicSedan key={g.id} color={def.carColor} position={[bx, 0, 1.9]} rotationY={Math.PI} headlightsOn={false} />;
       })}
 
-      {/* Player's own sedan parked near Reception (hidden during intro when IntroCinematic drives it!) */}
+      {/* Player's own sedan parked near Reception */}
       {screen !== 'intro' && (
-        <ClassicSedan color="#39444d" position={[-14.2, 0, 3.2]} rotationY={Math.PI * 0.92} headlightsOn={false} />
+        <ClassicSedan color="#3f4b56" position={[-14.2, 0, 3.2]} rotationY={Math.PI * 0.92} headlightsOn={false} />
       )}
 
-      {/* Unlockable Expansion: Coin Laundry Room */}
+      {/* Unlockable Expansions */}
       {expansions.laundry_room && (
         <group position={[-21.2, 0, 1.5]}>
           <mesh position={[0, 1.5, 0]} castShadow receiveShadow>
             <boxGeometry args={[4.4, 3.0, 5.2]} />
-            <meshStandardMaterial color="#6e767e" roughness={0.82} />
+            <meshStandardMaterial map={corrugated.map} normalMap={corrugated.normalMap} color="#767d85" roughness={0.78} />
           </mesh>
           <mesh position={[2.22, 1.2, 0]}>
             <boxGeometry args={[0.08, 1.6, 2.8]} />
@@ -731,8 +887,6 @@ export const Route66World: React.FC = () => {
           </mesh>
         </group>
       )}
-
-      {/* Unlockable Expansion: Courtyard BBQ Lounge */}
       {expansions.bbq_lounge && (
         <group position={[12.5, 0, 9.0]}>
           <mesh position={[0, 0.08, 0]} receiveShadow>
@@ -751,7 +905,6 @@ export const Route66World: React.FC = () => {
             <boxGeometry args={[6.2, 0.18, 4.2]} />
             <meshStandardMaterial color="#59402e" roughness={0.88} />
           </mesh>
-          {/* BBQ Grill */}
           <mesh position={[0, 0.65, -0.8]} castShadow>
             <boxGeometry args={[1.4, 0.9, 0.7]} />
             <meshStandardMaterial color="#23262b" metalness={0.8} roughness={0.4} />
@@ -760,30 +913,20 @@ export const Route66World: React.FC = () => {
           <PHProp name="metal_stool_01" position={[1.4, 0.16, 0.8]} scale={1.0} />
         </group>
       )}
-
-      {/* Unlockable Expansion: Neon Desert Pool & Spa */}
       {expansions.pool_hottub && (
         <group position={[1.5, 0, 9.2]}>
-          {/* Coping deck */}
           <mesh position={[0, 0.08, 0]} receiveShadow>
             <boxGeometry args={[8.4, 0.16, 5.2]} />
-            <meshStandardMaterial color="#b2aa9c" roughness={0.8} />
+            <meshStandardMaterial map={concrete.map} color="#b2aa9c" roughness={0.8} />
           </mesh>
-          {/* Glowing turquoise pool water */}
           <mesh position={[0, 0.17, 0]} rotation={[-Math.PI / 2, 0, 0]}>
             <planeGeometry args={[6.8, 3.6]} />
-            <meshStandardMaterial
-              color="#39a2b8"
-              emissive="#1b8ea6"
-              emissiveIntensity={0.85}
-              roughness={0.08}
-              metalness={0.2}
-            />
+            <meshStandardMaterial color="#39a2b8" emissive="#1b8ea6" emissiveIntensity={0.85} roughness={0.08} metalness={0.2} />
           </mesh>
         </group>
       )}
 
-      {/* Active Dynamic Event World Props */}
+      {/* Active Dynamic Event Props */}
       {activeEvent === 'room3_briefcase' && (
         <mesh position={[4.5, 0.24, -3.1]} castShadow>
           <boxGeometry args={[0.56, 0.36, 0.18]} />
@@ -797,70 +940,65 @@ export const Route66World: React.FC = () => {
         </mesh>
       )}
 
-      {/* CONNECTED ECOSYSTEM 1: Sunset Fuel Gas Station (West) */}
+      {/* Sunset Fuel Gas Station (West) — Corrugated canopy + brick kiosk + bollards */}
       <group position={[-42, 0, 9]}>
-        {/* Station Canopy */}
         <mesh position={[0, 4.6, 0]} castShadow receiveShadow>
           <boxGeometry args={[14, 0.7, 9]} />
-          <meshStandardMaterial color="#2a313b" roughness={0.62} />
+          <meshStandardMaterial map={corrugated.map} normalMap={corrugated.normalMap} color="#40454c" roughness={0.62} />
         </mesh>
         <mesh position={[0, 4.6, 4.55]}>
           <boxGeometry args={[14, 0.22, 0.08]} />
-          <meshStandardMaterial color="#ff914d" emissive="#ff7a33" emissiveIntensity={1.4} />
+          <meshStandardMaterial color="#ff914d" emissive="#ff7a33" emissiveIntensity={1.3} />
         </mesh>
         {[-5.5, 5.5].map((px) =>
           [-3.2, 3.2].map((pz) => (
             <mesh key={`${px}_${pz}`} position={[px, 2.3, pz]} castShadow>
               <cylinderGeometry args={[0.2, 0.22, 4.6, 12]} />
-              <meshStandardMaterial color="#3c434d" metalness={0.6} roughness={0.48} />
+              <meshStandardMaterial map={rustPBR.map} color="#474d54" metalness={0.55} roughness={0.58} />
             </mesh>
           ))
         )}
-        {/* Fuel pumps */}
         {[-2.8, 2.8].map((fx, i) => (
           <mesh key={i} position={[fx, 0.95, 0]} castShadow>
             <boxGeometry args={[0.85, 1.9, 0.6]} />
-            <meshStandardMaterial color="#b34936" roughness={0.5} />
+            <meshStandardMaterial color="#9e4332" roughness={0.52} />
           </mesh>
         ))}
-        {/* Gas sign */}
         <mesh position={[0, 5.9, 4.4]}>
           <planeGeometry args={[5.4, 1.85]} />
-          <meshStandardMaterial map={gasSignTex} emissive="#ff9852" emissiveMap={gasSignTex} emissiveIntensity={1.05} />
+          <meshStandardMaterial map={gasSignTex} emissive="#ff9852" emissiveMap={gasSignTex} emissiveIntensity={1.0} />
         </mesh>
       </group>
 
-      {/* CONNECTED ECOSYSTEM 2: Starlight Road Diner (East, textured facade & roof awning) */}
+      {/* Starlight Road Diner (East) — Red brick facade, corrugated awning & warm glass */}
       <group position={[42, 0, 9]}>
         <mesh position={[0, 2.1, 0]} castShadow receiveShadow>
           <boxGeometry args={[13, 4.2, 8.2]} />
-          <meshStandardMaterial map={concrete.map} normalMap={concrete.normalMap} color="#7c7368" roughness={0.72} metalness={0.12} />
+          <meshStandardMaterial map={brick.map} normalMap={brick.normalMap} roughnessMap={brick.roughnessMap} color="#8c6e60" roughness={0.88} />
         </mesh>
         <mesh position={[0, 3.6, 4.4]} castShadow>
           <boxGeometry args={[13.4, 0.35, 1.8]} />
-          <meshStandardMaterial color="#3c3734" roughness={0.58} />
+          <meshStandardMaterial map={corrugated.map} color="#403936" roughness={0.62} />
         </mesh>
-        {/* Warm diner windows */}
         <mesh position={[0, 1.65, 4.14]}>
           <planeGeometry args={[10.5, 1.6]} />
-          <meshStandardMaterial color="#e6ba8a" emissive="#ff9f50" emissiveIntensity={0.68} roughness={0.18} />
+          <meshStandardMaterial color="#e6ba8a" emissive="#ff9f50" emissiveIntensity={0.65} roughness={0.18} />
         </mesh>
-        {/* Diner neon roof sign */}
         <mesh position={[0, 5.2, 3.9]}>
           <planeGeometry args={[6.4, 2.1]} />
-          <meshStandardMaterial map={dinerSignTex} emissive="#ff8070" emissiveMap={dinerSignTex} emissiveIntensity={1.2} />
+          <meshStandardMaterial map={dinerSignTex} emissive="#ff8070" emissiveMap={dinerSignTex} emissiveIntensity={1.15} />
         </mesh>
       </group>
 
-      {/* Route 66 Highway Billboard (lights up when upgraded) */}
+      {/* Route 66 Highway Billboard */}
       <group position={[28, 0, 17.5]}>
         <mesh position={[0, 3.0, 0]} castShadow>
           <cylinderGeometry args={[0.16, 0.2, 6.0, 10]} />
-          <meshStandardMaterial color="#343940" metalness={0.7} roughness={0.48} />
+          <meshStandardMaterial map={rustPBR.map} color="#3b3634" metalness={0.6} roughness={0.62} />
         </mesh>
         <mesh position={[0, 5.8, 0]} rotation={[0, -0.35, 0]} castShadow>
           <boxGeometry args={[6.8, 2.8, 0.35]} />
-          <meshStandardMaterial color="#1f2329" roughness={0.6} />
+          <meshStandardMaterial map={rustPBR.map} color="#282628" roughness={0.7} />
         </mesh>
         <mesh position={[0.08, 5.8, 0.2]} rotation={[0, -0.35, 0]}>
           <planeGeometry args={[6.4, 2.5]} />
@@ -868,23 +1006,22 @@ export const Route66World: React.FC = () => {
             map={billboardTex}
             emissive="#ff9c5a"
             emissiveMap={billboardTex}
-            emissiveIntensity={synergyUpgrades.highway_billboard ? 1.35 : 0.08}
+            emissiveIntensity={synergyUpgrades.highway_billboard ? 1.3 : 0.08}
           />
         </mesh>
       </group>
 
-      {/* Roadside Desert Boulders & Scrub */}
+      {/* Desert Boulders, Dead Tree Trunks & Scrub */}
       <PHProp name="boulder_01" position={[-28, 0, 15.5]} scale={1.35} />
       <PHProp name="boulder_01" position={[29, 0, -2.5]} scale={1.65} rotation={[0, 1.2, 0]} />
+      <PHProp name="dead_tree_trunk" position={[-33, 0, -10]} scale={1.1} rotation={[0, 0.5, 0]} />
+      <PHProp name="dead_tree_trunk" position={[34, 0, -11]} scale={1.0} rotation={[0, 2.1, 0]} />
       <PHProp name="shrub_02" position={[-25, 0, 14.5]} scale={1.25} />
       <PHProp name="shrub_02" position={[26.5, 0, 14.5]} scale={1.15} />
       <PHProp name="shrub_02" position={[-25, 0, -6.5]} scale={1.4} />
       <PHProp name="shrub_02" position={[26.5, 0, -8.0]} scale={1.3} />
 
-      {/* GPU Wind-Swaying Roadside Grass */}
       <RoadsideGrass />
-
-      {/* Live Moving Route 66 Highway Traffic */}
       <MovingHighwayTraffic trafficBoost={synergyUpgrades.highway_billboard || synergyUpgrades.fuel_discount} />
     </group>
   );

@@ -14,8 +14,16 @@ export type PHModelName =
   | 'cardboard_box_01'
   | 'wooden_crate_01'
   | 'metal_trash_can'
-  | 'covered_car'
-  | 'metal_stool_01';
+  | 'metal_stool_01'
+  | 'modular_chainlink_fence'
+  | 'old_tyre'
+  | 'fire_hydrant'
+  | 'propane_tank'
+  | 'water_manhole_cover'
+  | 'security_light'
+  | 'dead_tree_trunk'
+  | 'metal_office_desk'
+  | 'drawer_cabinet';
 
 const MODEL_LIST: PHModelName[] = [
   'street_lamp_01',
@@ -29,8 +37,16 @@ const MODEL_LIST: PHModelName[] = [
   'cardboard_box_01',
   'wooden_crate_01',
   'metal_trash_can',
-  'covered_car',
   'metal_stool_01',
+  'modular_chainlink_fence',
+  'old_tyre',
+  'fire_hydrant',
+  'propane_tank',
+  'water_manhole_cover',
+  'security_light',
+  'dead_tree_trunk',
+  'metal_office_desk',
+  'drawer_cabinet',
 ];
 
 MODEL_LIST.forEach((m) => useGLTF.preload(`/models/ph/${m}/${m}.gltf`));
@@ -56,6 +72,7 @@ export const PHProp: React.FC<PropProps> = ({
 
   const cloned = useMemo(() => {
     const c = scene.clone(true);
+    c.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(c);
     const offsetY = Number.isFinite(box.min.y) ? -box.min.y : 0;
     c.traverse((obj) => {

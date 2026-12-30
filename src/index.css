@@ -496,3 +496,45 @@ body,
   background: #0d1016;
   color: #eceef2;
 }
+
+/* Responsive Upright Phone Layout (540x960) — Zero Top HUD Overlap! */
+@media (max-width: 760px) {
+  .hud-top-left {
+    top: 8px;
+    left: 8px;
+    right: 8px;
+    gap: 5px;
+  }
+  .hud-top-left .hud-card {
+    padding: 6px 10px;
+  }
+  .stat-row {
+    gap: 10px;
+    flex-wrap: wrap;
+    justify-content: space-between;
+  }
+  .stat-val {
+    font-size: 13px;
+  }
+  .hud-top-right {
+    top: 102px;
+    left: 8px;
+    right: 8px;
+    max-width: none;
+    align-items: stretch;
+    gap: 5px;
+  }
+  .hud-top-right .hud-card {
+    padding: 6px 10px;
+  }
+  .synergy-bar {
+    width: 100%;
+  }
+  .event-banner {
+    width: 100%;
+  }
+  .prompt-pill {
+    bottom: 92px;
+    padding: 6px 12px;
+  }
+}

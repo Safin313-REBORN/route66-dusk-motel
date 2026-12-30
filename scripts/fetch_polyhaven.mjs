@@ -5,20 +5,26 @@ const ROOT = process.cwd();
 const UA = 'Route66Motel-AssetBuilder/1.0';
 
 const TEXTURES = [
-  'painted_plaster_wall',
-  'weathered_planks',
-  'wood_floor_worn',
-  'red_brick_03',
-  'marble_01',
+  'concrete_wall_008',
+  'peeling_painted_wall',
+  'corrugated_iron',
+  'rusty_metal_02',
+];
+
+const SKIES = [
+  'belfast_sunset_puresky',
 ];
 
 const MODELS = [
-  'trashbag',
-  'cardboard_box_01',
-  'wooden_crate_01',
-  'metal_trash_can',
-  'covered_car',
-  'metal_stool_01',
+  'modular_chainlink_fence',
+  'old_tyre',
+  'fire_hydrant',
+  'propane_tank',
+  'water_manhole_cover',
+  'security_light',
+  'dead_tree_trunk',
+  'metal_office_desk',
+  'drawer_cabinet',
 ];
 
 async function fetchJson(url) {
@@ -28,9 +34,7 @@ async function fetchJson(url) {
 }
 
 async function downloadFile(url, dest) {
-  if (fs.existsSync(dest) && fs.statSync(dest).size > 256) {
-    return;
-  }
+  if (fs.existsSync(dest) && fs.statSync(dest).size > 256) return;
   fs.mkdirSync(path.dirname(dest), { recursive: true });
   const res = await fetch(url, { headers: { 'User-Agent': UA } });
   if (!res.ok) throw new Error(`HTTP ${res.status} downloading ${url}`);
@@ -64,6 +68,17 @@ async function fetchTextures() {
   }
 }
 
+async function fetchSkies() {
+  const outDir = path.join(ROOT, 'public', 'textures', 'ph', 'skies');
+  for (const slug of SKIES) {
+    const manifest = await fetchJson(`https://api.polyhaven.com/files/${slug}`);
+    const url = manifest.hdri?.['2k']?.hdr?.url;
+    if (!url) throw new Error(`Missing 2k HDR for ${slug}`);
+    await downloadFile(url, path.join(outDir, `${slug}_2k.hdr`));
+    console.log(`[sky OK] ${slug}_2k.hdr`);
+  }
+}
+
 async function fetchModels() {
   for (const slug of MODELS) {
     try {
@@ -88,8 +103,9 @@ async function fetchModels() {
 
 (async () => {
   await fetchTextures();
+  await fetchSkies();
   await fetchModels();
-  console.log('MOTEL POLY HAVEN ASSETS COMPLETE.');
+  console.log('ROUTE 66 OVERHAUL POLY HAVEN ASSETS COMPLETE.');
 })().catch((err) => {
   console.error('FETCH FAILED:', err);
   process.exit(1);

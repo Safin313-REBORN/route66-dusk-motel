@@ -52,8 +52,8 @@ const RIPPLE_FRAG = `
 `;
 
 function buildStreakGeo(): THREE.BufferGeometry {
-  const w = 0.004;
-  const h = 0.62;
+  const w = 0.003;
+  const h = 0.56;
   const pos = new Float32Array([
     -w, 0, 0,  w, 0, 0,  w, h, 0,   -w, h, 0,
      0, 0, -w, 0, 0, w,  0, h, w,    0, h, -w,
@@ -178,23 +178,23 @@ export const RainAndPuddles: React.FC = () => {
 
   return (
     <group>
-      {/* Wet Reflective Puddle Overlay across Courtyard + Route 66 Approach */}
-      <mesh position={[2, 0.018, 12]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
+      {/* Wet Reflective Puddle Overlay (#17 After the Rain: belongs organically to asphalt!) */}
+      <mesh position={[2, 0.014, 12]} rotation={[-Math.PI / 2, 0, 0]} receiveShadow>
         <planeGeometry args={[92, 34]} />
         <MeshReflectorMaterial
-          mirror={0.78}
-          blur={[220, 90]}
+          mirror={0.72}
+          blur={[260, 110]}
           resolution={graphics === 'cinema' ? 768 : 512}
-          mixBlur={0.72}
-          mixStrength={activeEvent === 'route66_storm' ? 2.1 : 1.65}
-          depthScale={0.6}
+          mixBlur={0.82}
+          mixStrength={activeEvent === 'route66_storm' ? 1.55 : 1.25}
+          depthScale={0.5}
           roughness={1.0}
           roughnessMap={roughTex}
           alphaMap={maskTex}
           transparent
-          opacity={weather === 'drizzle' ? 0.42 : 0.64}
-          color="#98a2b2"
-          metalness={0.35}
+          opacity={weather === 'drizzle' ? 0.24 : 0.38}
+          color="#6d747e"
+          metalness={0.32}
           polygonOffset
           polygonOffsetFactor={-2}
           polygonOffsetUnits={-2}
@@ -202,7 +202,7 @@ export const RainAndPuddles: React.FC = () => {
       </mesh>
 
       {/* GPU Raindrop Ripples on Wet Asphalt */}
-      <mesh position={[2, 0.026, 12]} rotation={[-Math.PI / 2, 0, 0]}>
+      <mesh position={[2, 0.022, 12]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[92, 34]} />
         <shaderMaterial
           vertexShader={RIPPLE_VERT}
@@ -217,9 +217,9 @@ export const RainAndPuddles: React.FC = () => {
       {/* GPU-Instanced Slanted 3D Rain Streaks */}
       <instancedMesh ref={rainRef} args={[streakGeo, undefined, MAX_DROPS]} frustumCulled={false}>
         <meshBasicMaterial
-          color="#d9cbbd"
+          color="#c8ced4"
           transparent
-          opacity={weather === 'drizzle' ? 0.065 : 0.11}
+          opacity={weather === 'drizzle' ? 0.045 : 0.075}
           depthWrite={false}
           side={THREE.DoubleSide}
         />

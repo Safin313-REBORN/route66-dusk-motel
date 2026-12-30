@@ -1,8 +1,6 @@
 import React, { useEffect, useMemo, useRef } from 'react';
-import { useGLTF } from '@react-three/drei';
 import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
-import * as SkeletonUtils from 'three/examples/jsm/utils/SkeletonUtils.js';
 import {
   DYNAMIC_EVENTS,
   GUESTS,
@@ -15,133 +13,24 @@ import {
   resolvePlayerCollisions,
 } from '../core/InputState';
 import { useGameStore } from '../state/gameStore';
+import { CivilianCharacter, CivilianRole } from './CivilianCharacter';
 
-useGLTF.preload('/models/rayan.glb');
-useGLTF.preload('/models/maya.glb');
-
-function normalizeHumanScale(scene: THREE.Object3D, targetHeight = 1.78) {
-  scene.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(scene);
-  const size = new THREE.Vector3();
-  box.getSize(size);
-  // Clamp scale safely to prevent giant/tiny mis-scaled rigs when bones load before skinning bounds
-  const rawScale = size.y > 0.25 && size.y < 10 ? targetHeight / size.y : 1.0;
-  const s = Math.max(0.55, Math.min(1.6, rawScale));
-  scene.scale.setScalar(s);
-  scene.updateMatrixWorld(true);
-  const b2 = new THREE.Box3().setFromObject(scene);
-  if (Number.isFinite(b2.min.y) && Math.abs(b2.min.y) < 5) {
-    scene.position.y = -b2.min.y;
-  }
-  scene.traverse((obj) => {
-    if ((obj as THREE.Mesh).isMesh) {
-      const m = obj as THREE.Mesh;
-      m.castShadow = true;
-      m.receiveShadow = true;
-    }
-  });
-}
-
-function findClip(animations: THREE.AnimationClip[], want: 'idle' | 'walk' | 'run'): THREE.AnimationClip | null {
-  const lower = animations.filter((a) => !a.name.toLowerCase().includes('tpose'));
-  const exact = lower.find((a) => a.name.toLowerCase() === want);
-  if (exact) return exact;
-  return lower.find((a) => a.name.toLowerCase().includes(want)) ?? lower[0] ?? null;
-}
-
-const GuestNPC: React.FC<{
-  model: 'rayan' | 'maya';
-  position: [number, number, number];
-  rotationY: number;
-  tint: string;
-}> = ({ model, position, rotationY, tint }) => {
-  const { scene, animations } = useGLTF('/models/rayan.glb');
-
-  const { cloned, mixer } = useMemo(() => {
-    const c = SkeletonUtils.clone(scene);
-    normalizeHumanScale(c, model === 'maya' ? 1.64 : 1.79);
-    c.traverse((obj) => {
-      if ((obj as THREE.Mesh).isMesh) {
-        const mesh = obj as THREE.Mesh;
-        if (mesh.material && (mesh.material as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
-          const mat = (mesh.material as THREE.MeshStandardMaterial).clone();
-          mat.color.lerp(new THREE.Color(tint), 0.35);
-          mesh.material = mat;
-        }
-      }
-    });
-    const m = new THREE.AnimationMixer(c);
-    const clip = findClip(animations, 'idle');
-    if (clip) {
-      const act = m.clipAction(clip);
-      act.reset().setLoop(THREE.LoopRepeat, Infinity).play();
-      m.update(0.016);
-    }
-    return { cloned: c, mixer: m };
-  }, [scene, animations, model, tint]);
-
-  useEffect(() => {
-    return () => {
-      mixer.stopAllAction();
-    };
-  }, [mixer]);
-
-  useFrame((_, rawDt) => {
-    mixer.update(Math.min(0.05, rawDt));
-  });
-
-  return (
-    <group position={position} rotation={[0, rotationY, 0]}>
-      <primitive object={cloned} />
-    </group>
-  );
-};
+const WAITING_POS: Array<[number, number, number]> = [
+  [-10.2, 0.1, -2.35], // Big Earl — clear of poles (-11.4, -7.8) and cars!
+  [-6.2, 0.1, -2.35],  // Elena Vance — cleanly on covered porch!
+  [-3.8, 0.1, -2.35],  // The Midnight Band
+  [0.2, 0.1, -2.35],   // Agent Mercer
+];
 
 export const PlayerAndNPCs: React.FC = () => {
   const { camera, gl } = useThree();
   const screen = useGameStore((s) => s.screen);
   const guests = useGameStore((s) => s.guests);
 
-  const { scene, animations } = useGLTF('/models/rayan.glb');
   const playerRef = useRef<THREE.Group>(null);
-  const curAnimRef = useRef<string>('');
   const draggingRef = useRef(false);
   const lastMouseRef = useRef({ x: 0, y: 0 });
   const prevPromptIdRef = useRef<string | null>(null);
-
-  const { playerClone, playerMixer, playerClips } = useMemo(() => {
-    const c = SkeletonUtils.clone(scene);
-    normalizeHumanScale(c, 1.78);
-    c.traverse((obj) => {
-      if ((obj as THREE.Mesh).isMesh) {
-        const mesh = obj as THREE.Mesh;
-        if (mesh.material && (mesh.material as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
-          const mat = (mesh.material as THREE.MeshStandardMaterial).clone();
-          mat.color.set('#5a6470');
-          mat.roughness = 0.62;
-          mat.metalness = 0.18;
-          mesh.material = mat;
-        }
-      }
-    });
-    const m = new THREE.AnimationMixer(c);
-    const clips = {
-      idle: findClip(animations, 'idle'),
-      walk: findClip(animations, 'walk'),
-      run: findClip(animations, 'run'),
-    };
-    if (clips.idle) {
-      m.clipAction(clips.idle).reset().play();
-      m.update(0.016);
-    }
-    return { playerClone: c, playerMixer: m, playerClips: clips };
-  }, [scene, animations]);
-
-  useEffect(() => {
-    return () => {
-      playerMixer.stopAllAction();
-    };
-  }, [playerMixer]);
 
   // Input listeners: WASD, Shift, V, Tab, Esc, 1-5, R, E + mouse-drag 360° orbit
   useEffect(() => {
@@ -234,11 +123,11 @@ export const PlayerAndNPCs: React.FC = () => {
     inputState.simTime += dt;
     const st = useGameStore.getState();
 
-    // Title screen slow scenic orbit of the rain-slicked dusk motel & neon sign
+    // Title screen slow scenic framing showcasing motel, vintage cars, mesas & dusk sky
     if (st.screen === 'title') {
-      const t = inputState.simTime * 0.12;
-      camera.position.set(Math.sin(t) * 10 - 6, 4.1 + Math.sin(t * 0.5) * 0.25, Math.cos(t) * 3.5 + 17.5);
-      camera.lookAt(-3.5, 2.7, -2.5);
+      const t = inputState.simTime * 0.11;
+      camera.position.set(Math.sin(t) * 7 - 4, 3.6 + Math.sin(t * 0.45) * 0.2, Math.cos(t) * 2.5 + 16.0);
+      camera.lookAt(-2.0, 2.2, -2.0);
       return;
     }
 
@@ -293,22 +182,8 @@ export const PlayerAndNPCs: React.FC = () => {
       playerRef.current.visible = st.cameraMode === 'thirdperson';
     }
 
-    // Drive Mixamo idle/walk/run animations smoothly via explicit SkeletonUtils mixer
-    playerMixer.update(dt);
-    const wanted = inputState.isMoving ? (inputState.isSprinting ? 'run' : 'walk') : 'idle';
-    if (wanted !== curAnimRef.current) {
-      const nextClip = playerClips[wanted];
-      if (nextClip) {
-        const prevClip = playerClips[curAnimRef.current as 'idle' | 'walk' | 'run'];
-        if (prevClip && prevClip !== nextClip) {
-          playerMixer.clipAction(prevClip).fadeOut(0.2);
-        }
-        playerMixer.clipAction(nextClip).reset().fadeIn(0.2).play();
-        curAnimRef.current = wanted;
-      }
-    }
-
-    // Smooth camera follow (3rd-person over-shoulder showing full avatar OR 1st-person)
+    // Smooth camera follow (3rd-person pulls cleanly INSIDE rooms when indoors!)
+    const indoors = inputState.currentRoomId !== null;
     if (st.cameraMode === 'firstperson') {
       _desiredCam.set(inputState.playerPos.x, 1.62, inputState.playerPos.z);
       camera.position.lerp(_desiredCam, Math.min(1, dt * 16));
@@ -316,9 +191,19 @@ export const PlayerAndNPCs: React.FC = () => {
       const lookY = camera.position.y - Math.sin(inputState.cameraPitch) * 4;
       const lookZ = camera.position.z - Math.cos(inputState.cameraYaw) * Math.cos(inputState.cameraPitch) * 6;
       camera.lookAt(lookX, lookY, lookZ);
+    } else if (indoors) {
+      const rDist = 2.45;
+      _desiredCam.set(
+        inputState.playerPos.x + Math.sin(inputState.cameraYaw) * rDist,
+        1.78,
+        Math.max(-10.2, Math.min(-4.55, inputState.playerPos.z + Math.cos(inputState.cameraYaw) * rDist))
+      );
+      camera.position.lerp(_desiredCam, Math.min(1, dt * 12));
+      _camTarget.set(inputState.playerPos.x, 1.32, inputState.playerPos.z - 0.8);
+      camera.lookAt(_camTarget);
     } else {
       const dist = 5.4;
-      const height = 2.0 + Math.sin(inputState.cameraPitch) * 2.6;
+      const height = 2.0 + Math.sin(inputState.cameraPitch) * 2.5;
       const hDist = Math.cos(inputState.cameraPitch) * dist;
       const offX = Math.cos(inputState.cameraYaw) * 0.42;
       const offZ = -Math.sin(inputState.cameraYaw) * 0.42;
@@ -330,7 +215,7 @@ export const PlayerAndNPCs: React.FC = () => {
       camera.position.lerp(_desiredCam, Math.min(1, dt * 10));
       _camTarget.set(
         inputState.playerPos.x + offX * 0.35,
-        1.28,
+        1.25,
         inputState.playerPos.z + offZ * 0.35
       );
       camera.lookAt(_camTarget);
@@ -345,29 +230,28 @@ export const PlayerAndNPCs: React.FC = () => {
     }
   });
 
-  // Hide NPCs inside intro title view? Keep them alive in courtyard so scene feels inhabited!
   return (
     <group>
       <group ref={playerRef} position={[-13.0, 0, -0.5]}>
-        <primitive object={playerClone} />
+        <CivilianCharacter role="player" getSpeed={() => inputState.speed} />
       </group>
 
-      {/* Named Story Guests Standing Around Motel Courtyard & Reception */}
+      {/* Named Civilian Story Guests Standing Around Motel Courtyard & Reception */}
       {screen !== 'intro' &&
         guests.map((g, i) => {
           if (g.status === 'departed' || g.status === 'reported') return null;
           const def = GUESTS[i];
           const pos: [number, number, number] =
             g.status === 'waiting'
-              ? [-11.5 + i * 2.8, 0, -1.5 + (i % 2) * 1.4]
-              : [ROOM_DEFS[(g.roomId ?? 1) - 1].centerX + 0.5, 0.08, ROOM_DEFS[(g.roomId ?? 1) - 1].centerZ + 4.3];
+              ? WAITING_POS[i % WAITING_POS.length]
+              : [ROOM_DEFS[(g.roomId ?? 1) - 1].centerX + 0.5, 0.1, ROOM_DEFS[(g.roomId ?? 1) - 1].centerZ + 4.8];
           return (
-            <GuestNPC
+            <CivilianCharacter
               key={g.id}
-              model={def.model}
+              role={def.id as CivilianRole}
               position={pos}
-              rotationY={g.status === 'waiting' ? Math.PI * 0.1 : 0}
-              tint={def.coatColor}
+              rotationY={g.status === 'waiting' ? Math.PI * 0.12 : 0}
+              phaseOffset={i * 1.7}
             />
           );
         })}
@@ -380,7 +264,6 @@ function computeNearestPrompt(st: ReturnType<typeof useGameStore.getState>): Nea
   const pz = inputState.playerPos.z;
   const roomId = inputState.currentRoomId;
 
-  // 1. Active Event prompt
   if (st.activeEvent) {
     const ev = DYNAMIC_EVENTS[st.activeEvent];
     if (Math.hypot(px - ev.pos[0], pz - ev.pos[2]) < 3.4) {
@@ -393,7 +276,6 @@ function computeNearestPrompt(st: ReturnType<typeof useGameStore.getState>): Nea
     }
   }
 
-  // 2. Inside a room (clean tasks, power, Room 04 floorboard clue)
   if (roomId && roomId >= 1 && roomId <= 6) {
     const rDef = ROOM_DEFS[roomId - 1];
     const rState = st.rooms[roomId - 1];
@@ -437,13 +319,13 @@ function computeNearestPrompt(st: ReturnType<typeof useGameStore.getState>): Nea
     }
   }
 
-  // 3. Nearby Guest NPC
   for (let i = 0; i < st.guests.length; i++) {
     const g = st.guests[i];
     if (g.status === 'departed' || g.status === 'reported') continue;
     const def = GUESTS[i];
-    const gx = g.status === 'waiting' ? -11.5 + i * 2.8 : ROOM_DEFS[(g.roomId ?? 1) - 1].centerX + 0.5;
-    const gz = g.status === 'waiting' ? -1.5 + (i % 2) * 1.4 : ROOM_DEFS[(g.roomId ?? 1) - 1].centerZ + 4.3;
+    const wp = WAITING_POS[i % WAITING_POS.length];
+    const gx = g.status === 'waiting' ? wp[0] : ROOM_DEFS[(g.roomId ?? 1) - 1].centerX + 0.5;
+    const gz = g.status === 'waiting' ? wp[2] : ROOM_DEFS[(g.roomId ?? 1) - 1].centerZ + 4.8;
     if (Math.hypot(px - gx, pz - gz) < 2.5) {
       return {
         id: `guest_${g.id}`,
@@ -455,7 +337,6 @@ function computeNearestPrompt(st: ReturnType<typeof useGameStore.getState>): Nea
     }
   }
 
-  // 4. Reception Desk
   if (Math.hypot(px - -13.0, pz - -6.5) < 3.6) {
     return {
       id: 'reception_desk',
@@ -465,7 +346,6 @@ function computeNearestPrompt(st: ReturnType<typeof useGameStore.getState>): Nea
     };
   }
 
-  // 5. Locked Basement Hatch
   if (!st.expansions.locked_basement && Math.hypot(px - -16.2, pz - -11.4) < 3.0) {
     return {
       id: 'basement_hatch',
@@ -475,7 +355,6 @@ function computeNearestPrompt(st: ReturnType<typeof useGameStore.getState>): Nea
     };
   }
 
-  // 6. Gas Station / Road Diner Synergy Kiosks
   if (Math.hypot(px - -39, pz - 12) < 5.5) {
     return {
       id: 'syn_gas',
