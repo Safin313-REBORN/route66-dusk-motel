@@ -108,31 +108,26 @@ export const RiggedCharacter: React.FC<{
     const desiredH = targetHeight ?? (kind === 'michelle' ? 1.66 : 1.78);
     normalizeRig(c, desiredH);
 
-    // Strong outfit tinting so each Route 66 traveler has distinct grounded wardrobe colors (keeps skin/eyes/hair natural!)
+    // Distinct grounded Route 66 wardrobe per character (multiplies cloth color cleanly while keeping wrinkle texture!)
     if (tint) {
-      const tintColor = new THREE.Color(tint);
+      const jacketCol = new THREE.Color(tint);
+      const pantsCol = new THREE.Color('#232830');
+      const bootCol = new THREE.Color('#221d1a');
       c.traverse((obj) => {
         if ((obj as THREE.Mesh).isMesh) {
           const mesh = obj as THREE.Mesh;
           if (mesh.material && (mesh.material as THREE.MeshStandardMaterial).isMeshStandardMaterial) {
             const mat = (mesh.material as THREE.MeshStandardMaterial).clone();
-            const matName = (mat.name || '').toLowerCase();
-            const meshName = (mesh.name || '').toLowerCase();
-            const isFaceOrHair =
-              matName.includes('skin') ||
-              matName.includes('eye') ||
-              matName.includes('teeth') ||
-              matName.includes('head') ||
-              matName.includes('hair') ||
-              matName.includes('beard') ||
-              meshName.includes('skin') ||
-              meshName.includes('eye') ||
-              meshName.includes('teeth') ||
-              meshName.includes('head') ||
-              meshName.includes('hair');
-            if (!isFaceOrHair) {
-              mat.color.lerp(tintColor, 0.72);
-              mat.roughness = Math.max(mat.roughness, 0.72);
+            const n = `${mat.name || ''} ${mesh.name || ''}`.toLowerCase();
+            if (n.includes('outfit_top')) {
+              mat.color.copy(jacketCol);
+              mat.roughness = 0.84;
+            } else if (n.includes('outfit_bottom')) {
+              mat.color.copy(pantsCol);
+              mat.roughness = 0.9;
+            } else if (n.includes('outfit_footwear') || n.includes('headwear')) {
+              mat.color.copy(bootCol);
+              mat.roughness = 0.78;
             }
             mesh.material = mat;
           }

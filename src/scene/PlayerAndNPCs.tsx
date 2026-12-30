@@ -23,10 +23,10 @@ const WAITING_POS: Array<[number, number, number]> = [
 ];
 
 const GUEST_RIG: Record<string, { kind: RigKind; tint: string; h: number }> = {
-  big_earl: { kind: 'rpm', tint: '#4d5b46', h: 1.82 },
-  elena_vance: { kind: 'michelle', tint: '#804850', h: 1.66 },
-  midnight_band: { kind: 'rpm', tint: '#2d3138', h: 1.77 },
-  agent_mercer: { kind: 'rpm', tint: '#2c3c52', h: 1.80 },
+  big_earl: { kind: 'rpm', tint: '#4a5c42', h: 1.82 },
+  elena_vance: { kind: 'rpm', tint: '#7a3846', h: 1.66 },
+  midnight_band: { kind: 'rpm', tint: '#282b30', h: 1.77 },
+  agent_mercer: { kind: 'rpm', tint: '#29394f', h: 1.80 },
 };
 
 export const PlayerAndNPCs: React.FC = () => {
