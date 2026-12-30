@@ -23,33 +23,36 @@ export type PHModelName =
   | 'security_light'
   | 'dead_tree_trunk'
   | 'metal_office_desk'
-  | 'drawer_cabinet';
+  | 'drawer_cabinet'
+  | 'covered_car'
+  | 'quiver_tree_02'
+  | 'dead_quiver_trunk'
+  | 'shrub_03'
+  | 'shrub_04'
+  | 'namaqualand_boulder_02'
+  | 'rock_07'
+  | 'rock_face_01'
+  | 'Television_01'
+  | 'Lantern_01'
+  | 'WetFloorSign_01'
+  | 'ArmChair_01'
+  | 'Sofa_01'
+  | 'CashRegister_01'
+  | 'vintage_oil_lamp'
+  | 'ClassicNightstand_01';
 
-const MODEL_LIST: PHModelName[] = [
+// Only preload core immediate courtyard props — all other scanned models stream cleanly via Suspense without spiking initial VRAM!
+const CORE_PRELOAD: PHModelName[] = [
   'street_lamp_01',
-  'concrete_road_barrier',
-  'Barrel_01',
-  'utility_box_01',
-  'exterior_aircon_unit',
-  'boulder_01',
-  'shrub_02',
+  'Lantern_01',
+  'covered_car',
+  'quiver_tree_02',
+  'namaqualand_boulder_02',
   'trashbag',
-  'cardboard_box_01',
-  'wooden_crate_01',
-  'metal_trash_can',
-  'metal_stool_01',
-  'modular_chainlink_fence',
-  'old_tyre',
-  'fire_hydrant',
-  'propane_tank',
-  'water_manhole_cover',
-  'security_light',
-  'dead_tree_trunk',
-  'metal_office_desk',
-  'drawer_cabinet',
+  'WetFloorSign_01',
 ];
 
-MODEL_LIST.forEach((m) => useGLTF.preload(`/models/ph/${m}/${m}.gltf`));
+CORE_PRELOAD.forEach((m) => useGLTF.preload(`/models/ph/${m}/${m}.gltf`));
 
 interface PropProps {
   name: PHModelName;

@@ -10,9 +10,8 @@ const HDRI_DAY_URL = '/textures/ph/skies/qwantani_dusk_2_puresky_2k.hdr';
 const HDRI_DUSK_URL = '/textures/ph/skies/belfast_sunset_puresky_2k.hdr';
 const HDRI_NIGHT_URL = '/textures/ph/skies/kloppenheim_02_puresky_2k.hdr';
 
-useEnvironment.preload({ files: HDRI_DAY_URL });
 useEnvironment.preload({ files: HDRI_DUSK_URL });
-useEnvironment.preload({ files: HDRI_NIGHT_URL });
+// Lazy-load DAY and NIGHT HDRIs only when the player advances time — saves ~10 MB VRAM on startup!
 
 // "One strong light, everything else weak" — grazing front-left sun gives every stucco wall, car & person a bright side and a dark side!
 const PALETTES = {
@@ -64,9 +63,8 @@ export const DuskAtmosphere: React.FC = () => {
   const { scene } = useThree();
   const timePhase = useGameStore((s) => s.timePhase);
 
-  const dayEnv = useEnvironment({ files: HDRI_DAY_URL });
-  const duskEnv = useEnvironment({ files: HDRI_DUSK_URL });
-  const nightEnv = useEnvironment({ files: HDRI_NIGHT_URL });
+  const envUrl = timePhase === 'DAY' ? HDRI_DAY_URL : timePhase === 'NIGHT' ? HDRI_NIGHT_URL : HDRI_DUSK_URL;
+  const activeEnv = useEnvironment({ files: envUrl });
   const mistTex = useTexture(CLOUD_PUFF_URL);
 
   const keyLightRef = useRef<THREE.DirectionalLight>(null);
@@ -89,12 +87,11 @@ export const DuskAtmosphere: React.FC = () => {
   );
 
   useEffect(() => {
-    const tex = timePhase === 'DAY' ? dayEnv : timePhase === 'NIGHT' ? nightEnv : duskEnv;
-    scene.environment = tex;
-    scene.background = tex;
+    scene.environment = activeEnv;
+    scene.background = activeEnv;
     scene.backgroundBlurriness = 0.015;
     scene.backgroundIntensity = PALETTES[timePhase].bgInt;
-  }, [scene, timePhase, dayEnv, duskEnv, nightEnv]);
+  }, [scene, timePhase, activeEnv]);
 
   useEffect(() => {
     scene.add(keyTarget);

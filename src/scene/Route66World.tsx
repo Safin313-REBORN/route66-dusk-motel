@@ -22,6 +22,7 @@ import {
 } from '../core/PBRTextures';
 import { PHProp } from './PolyHavenModels';
 import { ClassicSedan, FurnitureMesh } from './FurnitureAndProps';
+import { ScannedCar } from './ScannedCar';
 import { DuskLanterns } from './DuskLanterns';
 import { WindGrassAndLeaves } from './WindGrassAndLeaves';
 
@@ -750,20 +751,17 @@ export const Route66World: React.FC = () => {
           <planeGeometry args={[2.9, 0.92]} />
           <meshStandardMaterial map={officeSignTex} emissive="#ffbc6e" emissiveMap={officeSignTex} emissiveIntensity={outage ? 0.08 : 1.05} />
         </mesh>
-        {/* Real Poly Haven Office Desk & Cabinet + Check-In Counter */}
+        {/* Real Poly Haven Photoscanned Office Desk, Cabinet, CashRegister, Oil Lamp, Sofa, ArmChair & TV */}
         <PHProp name="metal_office_desk" position={[2.6, 0.08, -1.6]} scale={1.0} />
         <PHProp name="drawer_cabinet" position={[-3.4, 0.08, -2.3]} scale={1.0} />
+        <PHProp name="Sofa_01" position={[2.8, 0.08, 1.8]} rotation={[0, -Math.PI * 0.5, 0]} scale={0.95} />
+        <PHProp name="ArmChair_01" position={[-2.9, 0.08, 1.8]} rotation={[0, Math.PI * 0.35, 0]} scale={0.95} />
+        <PHProp name="CashRegister_01" position={[-1.4, 1.06, -0.7]} rotation={[0, 0, 0]} scale={1.0} />
+        <PHProp name="vintage_oil_lamp" position={[-2.6, 1.06, -0.7]} scale={1.0} />
+        <PHProp name="Television_01" position={[0.4, 1.06, -0.75]} rotation={[0, 0.25, 0]} scale={0.85} />
         <mesh position={[-1.3, 0.54, -0.7]} castShadow receiveShadow>
           <boxGeometry args={[4.8, 1.05, 0.92]} />
           <meshStandardMaterial map={woodPBR.map} color="#5e402c" roughness={0.62} />
-        </mesh>
-        <mesh position={[-0.6, 1.32, -0.75]}>
-          <boxGeometry args={[0.62, 0.42, 0.06]} />
-          <meshStandardMaterial color="#1d2229" emissive="#4e809e" emissiveIntensity={outage ? 0 : 0.7} />
-        </mesh>
-        <mesh position={[-2.3, 1.28, -0.7]}>
-          <cylinderGeometry args={[0.14, 0.22, 0.24, 12]} />
-          <meshStandardMaterial color="#ffe4b5" emissive="#ffaa4f" emissiveIntensity={outage ? 0.05 : 1.5} />
         </mesh>
         <mesh position={[-1.5, 1.85, -3.02]}>
           <boxGeometry args={[2.4, 0.85, 0.08]} />
@@ -781,6 +779,9 @@ export const Route66World: React.FC = () => {
         )}
         {!outage && <pointLight position={[0, 2.55, 0.3]} color="#ffbe78" intensity={5.4} distance={15} decay={2} />}
       </group>
+
+      {/* WetFloorSign_01 right outside rain-slicked Reception entrance */}
+      <PHProp name="WetFloorSign_01" position={[-11.2, 0.1, -3.8]} rotation={[0, -0.35, 0]} scale={1.1} />
 
       {/* Courtyard Weathered Enamel Ice Machine beside Reception (zero stark white box!) */}
       <group position={[-8.35, 0.1, -3.85]}>
@@ -865,13 +866,22 @@ export const Route66World: React.FC = () => {
       <PHProp name="modular_chainlink_fence" position={[-24.2, 0, -4.0]} rotation={[0, Math.PI / 2, 0]} scale={1.0} />
       <PHProp name="modular_chainlink_fence" position={[24.6, 0, -4.0]} rotation={[0, Math.PI / 2, 0]} scale={1.0} />
 
-      {/* Parked Guest Vintage Sedans */}
+      {/* Parked Guest Cars — Detailed 51-mesh Scanned Hero Coupe in Bay 3 + ClassicSedans elsewhere! */}
       {guests.map((g, idx) => {
         if (g.status === 'departed' || g.status === 'reported') return null;
         const def = GUESTS[idx];
         const bx = -8.0 + def.parkingBay * 4.5;
+        if (def.parkingBay === 3) {
+          return <ScannedCar key={g.id} color="#6b2328" position={[bx, 0, 1.9]} rotationY={Math.PI} />;
+        }
         return <ClassicSedan key={g.id} color={def.carColor} position={[bx, 0, 1.9]} rotationY={Math.PI} headlightsOn={false} />;
       })}
+
+      {/* Uncle Hal's Photoscanned Tarped Vintage Car in Bay 5 */}
+      <group position={[14.5, 0, 2.0]}>
+        <ContactBlob pos={[0, 0, 0]} size={3.6} opacity={0.85} />
+        <PHProp name="covered_car" position={[0, 0, 0]} rotation={[0, Math.PI, 0]} scale={1.05} />
+      </group>
 
       {/* Player's own sedan parked near Reception */}
       {screen !== 'intro' && (
@@ -1015,15 +1025,40 @@ export const Route66World: React.FC = () => {
         </mesh>
       </group>
 
-      {/* Desert Boulders, Dead Tree Trunks & Scrub */}
-      <PHProp name="boulder_01" position={[-28, 0, 15.5]} scale={1.35} />
-      <PHProp name="boulder_01" position={[29, 0, -2.5]} scale={1.65} rotation={[0, 1.2, 0]} />
+      {/* Photoscanned Desert Trees (quiver_tree_02 + dead_quiver_trunk) — framed right into Title & Courtyard edges! */}
+      <PHProp name="quiver_tree_02" position={[-22.2, 0, 4.8]} scale={1.18} rotation={[0, 0.4, 0]} />
+      <PHProp name="quiver_tree_02" position={[-26.5, 0, 2.5]} scale={1.15} rotation={[0, 0.4, 0]} />
+      <PHProp name="quiver_tree_02" position={[-30.5, 0, -9.5]} scale={1.32} rotation={[0, 2.1, 0]} />
+      <PHProp name="quiver_tree_02" position={[22.8, 0, 5.2]} scale={1.2} rotation={[0, 1.3, 0]} />
+      <PHProp name="quiver_tree_02" position={[26.8, 0, 3.5]} scale={1.22} rotation={[0, 1.3, 0]} />
+      <PHProp name="quiver_tree_02" position={[31.5, 0, -8.5]} scale={1.08} rotation={[0, 3.0, 0]} />
+      <PHProp name="quiver_tree_02" position={[-12.0, 0, -15.5]} scale={1.25} rotation={[0, 0.9, 0]} />
+      <PHProp name="quiver_tree_02" position={[11.0, 0, -16.0]} scale={1.18} rotation={[0, 2.5, 0]} />
+      <PHProp name="quiver_tree_02" position={[-50.0, 0, 14.5]} scale={1.12} rotation={[0, 1.7, 0]} />
+      <PHProp name="dead_quiver_trunk" position={[-22.5, 0, -11.5]} scale={1.05} rotation={[0, 0.8, 0]} />
       <PHProp name="dead_tree_trunk" position={[-33, 0, -10]} scale={1.1} rotation={[0, 0.5, 0]} />
       <PHProp name="dead_tree_trunk" position={[34, 0, -11]} scale={1.0} rotation={[0, 2.1, 0]} />
+
+      {/* Photoscanned Rock Outcrops (namaqualand_boulder_02, rock_face_01, rock_07, boulder_01) */}
+      <PHProp name="namaqualand_boulder_02" position={[-27.5, 0, 12.2]} scale={1.25} rotation={[0, 0.7, 0]} />
+      <PHProp name="namaqualand_boulder_02" position={[29.5, 0, 12.5]} scale={1.35} rotation={[0, 2.4, 0]} />
+      <PHProp name="rock_face_01" position={[-36.5, 0, -14.5]} scale={1.45} rotation={[0, 0.3, 0]} />
+      <PHProp name="rock_face_01" position={[36.0, 0, -15.0]} scale={1.35} rotation={[0, 2.8, 0]} />
+      <PHProp name="rock_07" position={[-24.2, 0, 15.8]} scale={1.1} rotation={[0, 1.1, 0]} />
+      <PHProp name="rock_07" position={[25.8, 0, 15.2]} scale={1.25} rotation={[0, 2.2, 0]} />
+      <PHProp name="rock_07" position={[27.2, 0, -2.5]} scale={1.05} rotation={[0, 0.4, 0]} />
+      <PHProp name="boulder_01" position={[-28, 0, 15.5]} scale={1.35} />
+      <PHProp name="boulder_01" position={[29, 0, -2.5]} scale={1.65} rotation={[0, 1.2, 0]} />
+
+      {/* Photoscanned Desert Shrubs (shrub_02, shrub_03, shrub_04) */}
       <PHProp name="shrub_02" position={[-25, 0, 14.5]} scale={1.25} />
       <PHProp name="shrub_02" position={[26.5, 0, 14.5]} scale={1.15} />
       <PHProp name="shrub_02" position={[-25, 0, -6.5]} scale={1.4} />
       <PHProp name="shrub_02" position={[26.5, 0, -8.0]} scale={1.3} />
+      <PHProp name="shrub_03" position={[-23.5, 0, 10.5]} scale={1.1} rotation={[0, 0.6, 0]} />
+      <PHProp name="shrub_03" position={[25.0, 0, 9.5]} scale={1.2} rotation={[0, 1.8, 0]} />
+      <PHProp name="shrub_04" position={[-26.0, 0, 6.2]} scale={1.15} rotation={[0, 2.2, 0]} />
+      <PHProp name="shrub_04" position={[25.5, 0, -0.5]} scale={1.1} rotation={[0, 0.9, 0]} />
 
       <DuskLanterns />
       <WindGrassAndLeaves />

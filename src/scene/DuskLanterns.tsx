@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { useGameStore } from '../state/gameStore';
 import { inputState } from '../core/InputState';
 import { getContactShadowTexture, getGlowDotTexture } from '../core/PBRTextures';
+import { PHProp } from './PolyHavenModels';
 
 interface LanternSpot {
   pos: [number, number, number];
@@ -157,19 +158,12 @@ export const DuskLanterns: React.FC = () => {
               </mesh>
             )}
 
-            {/* Wrought-iron lantern housing */}
-            <group position={[0, lanternY, sp.kind === 'post' ? 0.38 : 0]}>
-              <mesh position={[0, 0.16, 0]} castShadow>
-                <coneGeometry args={[0.16, 0.1, 4]} />
-                <meshStandardMaterial color="#202226" metalness={0.85} roughness={0.42} />
-              </mesh>
-              <mesh position={[0, -0.14, 0]} castShadow>
-                <boxGeometry args={[0.18, 0.04, 0.18]} />
-                <meshStandardMaterial color="#202226" metalness={0.85} roughness={0.42} />
-              </mesh>
-              {/* Frosted warm emissive glass core */}
-              <mesh position={[0, 0.01, 0]}>
-                <cylinderGeometry args={[0.085, 0.075, 0.22, 6]} />
+            {/* Photoscanned wrought-iron Lantern_01 housing */}
+            <group position={[0, lanternY - 0.14, sp.kind === 'post' ? 0.38 : 0]}>
+              <PHProp name="Lantern_01" position={[0, 0, 0]} scale={1.05} />
+              {/* Subtle warm emissive glass core inside scanned lantern frame */}
+              <mesh position={[0, 0.14, 0]}>
+                <cylinderGeometry args={[0.055, 0.05, 0.14, 6]} />
                 <meshStandardMaterial
                   ref={(el) => {
                     bulbRefs.current[i] = el;
@@ -181,7 +175,7 @@ export const DuskLanterns: React.FC = () => {
                 />
               </mesh>
               {/* Soft billboard volumetric glow halo */}
-              <mesh material={haloMats[i]}>
+              <mesh position={[0, 0.14, 0]} material={haloMats[i]}>
                 <planeGeometry args={[1.35, 1.35]} />
               </mesh>
               {sp.hasLight && (
@@ -189,6 +183,7 @@ export const DuskLanterns: React.FC = () => {
                   ref={(el) => {
                     lightRefs.current[i] = el;
                   }}
+                  position={[0, 0.14, 0]}
                   color="#ff9642"
                   intensity={4.2}
                   distance={15}
