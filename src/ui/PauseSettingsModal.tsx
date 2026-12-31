@@ -66,7 +66,7 @@ export const PauseSettingsModal: React.FC = () => {
           <div className="item-card">
             <div className="stat-label">Controls</div>
             <div className="mono" style={{ fontSize: 11, color: '#aeb6c4', lineHeight: 1.65 }}>
-              WASD / Arrows: Move · Shift: Sprint (Stamina) · Drag Mouse: 360° Orbit
+              WASD / Arrows: Move · Shift: Sprint (Stamina) · Click World + Move Mouse: 360° Look
               <br />
               V: 3rd/1st Person · F: Flashlight · M: Radar Map · E: Interact
               <br />

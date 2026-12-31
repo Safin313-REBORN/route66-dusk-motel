@@ -83,6 +83,7 @@ export const GameHUD: React.FC = () => {
   const toggleMinimap = useGameStore((s) => s.toggleMinimap);
 
   const [prompt, setPrompt] = useState<NearbyPrompt | null>(inputState.nearbyPrompt);
+  const [pointerLocked, setPointerLocked] = useState(false);
   const [radar, setRadar] = useState<RadarState>({
     px: inputState.playerPos.x,
     pz: inputState.playerPos.z,
@@ -96,7 +97,9 @@ export const GameHUD: React.FC = () => {
 
   useEffect(() => {
     const onPrompt = (e: Event) => setPrompt((e as CustomEvent<NearbyPrompt | null>).detail);
+    const onPointerLock = (e: Event) => setPointerLocked(Boolean((e as CustomEvent<boolean>).detail));
     window.addEventListener('motel:prompt', onPrompt);
+    window.addEventListener('motel:pointerlock', onPointerLock);
     // ~8Hz lightweight HUD polling (zero 60Hz React re-renders!)
     const id = window.setInterval(() => {
       setRadar({
@@ -116,6 +119,7 @@ export const GameHUD: React.FC = () => {
     }, 125);
     return () => {
       window.removeEventListener('motel:prompt', onPrompt);
+      window.removeEventListener('motel:pointerlock', onPointerLock);
       window.clearInterval(id);
     };
   }, []);
@@ -202,6 +206,9 @@ export const GameHUD: React.FC = () => {
                 background: radar.exhausted ? '#d95a4e' : radar.stamina < 35 ? '#e28b52' : '#96d6a6',
               }}
             />
+          </div>
+          <div className="mono" style={{ fontSize: 10, color: pointerLocked ? '#96d6a6' : '#c8a46b', marginTop: 1 }}>
+            {pointerLocked ? '360° Mouse: LOCKED [Esc]' : 'Click World: 360° Mouse Look'}
           </div>
         </div>
       </div>

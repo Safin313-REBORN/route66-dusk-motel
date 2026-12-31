@@ -212,13 +212,27 @@ export const PlayerAndNPCs: React.FC = () => {
   const playerActionRef = useRef<HumanAction>('Idle');
 
   useEffect(() => {
+    const exitPointerLockSafe = () => {
+      if (document.pointerLockElement && typeof document.exitPointerLock === 'function') {
+        document.exitPointerLock();
+      }
+    };
+
     const clearKeys = () => {
       inputState.keys.clear();
       draggingRef.current = false;
     };
 
     const onVisibility = () => {
-      if (document.hidden) clearKeys();
+      if (document.hidden) {
+        clearKeys();
+        exitPointerLockSafe();
+      }
+    };
+
+    const onPointerLockChange = () => {
+      const locked = document.pointerLockElement === dom;
+      window.dispatchEvent(new CustomEvent('motel:pointerlock', { detail: locked }));
     };
 
     const onKeyDown = (e: KeyboardEvent) => {
@@ -226,6 +240,11 @@ export const PlayerAndNPCs: React.FC = () => {
       // QA-013: Always allow Escape to dismiss Settings/Pause modal even on Title Screen
       if (e.code === 'Escape') {
         clearKeys();
+        // If pointer lock is active, first Escape releases the cursor before opening Pause
+        if (document.pointerLockElement === dom) {
+          exitPointerLockSafe();
+          return;
+        }
         if (st.screen === 'intro') st.skipIntro();
         else if (st.activeDialogue) st.closeDialogue();
         else if (st.tabletOpen) st.toggleTablet(false);
@@ -238,6 +257,7 @@ export const PlayerAndNPCs: React.FC = () => {
       if (e.code === 'Tab') {
         e.preventDefault();
         clearKeys();
+        exitPointerLockSafe();
         st.toggleTablet();
         return;
       }
@@ -262,10 +282,19 @@ export const PlayerAndNPCs: React.FC = () => {
 
     const dom = gl.domElement;
     const onPointerDown = (e: PointerEvent) => {
-      if (useGameStore.getState().screen !== 'playing') return;
+      const st = useGameStore.getState();
+      if (st.screen !== 'playing' || st.tabletOpen || st.pauseOpen || st.activeDialogue) return;
       // Blur focused HUD button so keyboard controls stay crisp on canvas
       if (document.activeElement instanceof HTMLElement) {
         document.activeElement.blur();
+      }
+      // Engage Pointer Lock for true free 360° mouse-cursor orbit (no need to hold button)
+      if (document.pointerLockElement !== dom && typeof dom.requestPointerLock === 'function') {
+        try {
+          Promise.resolve(dom.requestPointerLock()).catch(() => {});
+        } catch {
+          // fallback drag orbit remains active
+        }
       }
       draggingRef.current = true;
       lastMouseRef.current = { x: e.clientX, y: e.clientY };
@@ -280,10 +309,12 @@ export const PlayerAndNPCs: React.FC = () => {
       const st = useGameStore.getState();
       if (st.screen !== 'playing' || st.tabletOpen || st.pauseOpen || st.activeDialogue) return;
       if (document.pointerLockElement === dom) {
-        inputState.cameraYaw -= e.movementX * 0.0032;
+        // Guard against OS pointer-lock entry jump spikes
+        if (Math.abs(e.movementX) > 250 || Math.abs(e.movementY) > 250) return;
+        inputState.cameraYaw -= e.movementX * 0.0028;
         inputState.cameraPitch = Math.max(
-          -0.25,
-          Math.min(0.85, inputState.cameraPitch + e.movementY * 0.0028)
+          -0.35,
+          Math.min(0.88, inputState.cameraPitch + e.movementY * 0.0024)
         );
       } else if (draggingRef.current) {
         const dx = e.clientX - lastMouseRef.current.x;
@@ -291,8 +322,8 @@ export const PlayerAndNPCs: React.FC = () => {
         lastMouseRef.current = { x: e.clientX, y: e.clientY };
         inputState.cameraYaw -= dx * 0.0065;
         inputState.cameraPitch = Math.max(
-          -0.25,
-          Math.min(0.85, inputState.cameraPitch + dy * 0.005)
+          -0.35,
+          Math.min(0.88, inputState.cameraPitch + dy * 0.005)
         );
       }
     };
@@ -301,6 +332,7 @@ export const PlayerAndNPCs: React.FC = () => {
     window.addEventListener('keyup', onKeyUp);
     window.addEventListener('blur', clearKeys);
     document.addEventListener('visibilitychange', onVisibility);
+    document.addEventListener('pointerlockchange', onPointerLockChange);
     dom.addEventListener('pointerdown', onPointerDown);
     dom.addEventListener('contextmenu', onContextMenu);
     window.addEventListener('pointerup', onPointerUp);
@@ -310,10 +342,12 @@ export const PlayerAndNPCs: React.FC = () => {
       window.removeEventListener('keyup', onKeyUp);
       window.removeEventListener('blur', clearKeys);
       document.removeEventListener('visibilitychange', onVisibility);
+      document.removeEventListener('pointerlockchange', onPointerLockChange);
       dom.removeEventListener('pointerdown', onPointerDown);
       dom.removeEventListener('contextmenu', onContextMenu);
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointermove', onPointerMove);
+      exitPointerLockSafe();
     };
   }, [gl]);
 
@@ -332,6 +366,9 @@ export const PlayerAndNPCs: React.FC = () => {
 
     // Title screen slow scenic sweep framing modern motel, real cars, golden sunset sky & walking guests
     if (st.screen === 'title') {
+      if (document.pointerLockElement && typeof document.exitPointerLock === 'function') {
+        document.exitPointerLock();
+      }
       const t = inputState.simTime * 0.1;
       camera.position.set(
         Math.sin(t) * 6.5 - 3.5,
@@ -342,7 +379,12 @@ export const PlayerAndNPCs: React.FC = () => {
       return;
     }
 
-    if (st.screen !== 'playing') return;
+    if (st.screen !== 'playing') {
+      if (document.pointerLockElement && typeof document.exitPointerLock === 'function') {
+        document.exitPointerLock();
+      }
+      return;
+    }
 
     let justWarped = false;
     if (inputState.warpTarget) {
@@ -359,9 +401,12 @@ export const PlayerAndNPCs: React.FC = () => {
     }
 
     const frozen = st.tabletOpen || st.pauseOpen || Boolean(st.activeDialogue);
-    if (frozen && inputState.keys.size > 0) {
-      inputState.keys.clear();
+    if (frozen) {
+      if (inputState.keys.size > 0) inputState.keys.clear();
       draggingRef.current = false;
+      if (document.pointerLockElement && typeof document.exitPointerLock === 'function') {
+        document.exitPointerLock();
+      }
     }
 
     _move.set(0, 0, 0);
