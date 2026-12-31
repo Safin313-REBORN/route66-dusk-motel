@@ -13,7 +13,6 @@ import {
 import { audioEngine } from '../core/AudioEngine';
 import { useGameStore } from '../state/gameStore';
 import { HumanAction, HumanId, RiggedCharacter } from './RiggedCharacter';
-import { MotionBlurTrail } from './PerObjectMotionBlur';
 
 interface GuestConfig {
   human: HumanId;
@@ -108,10 +107,11 @@ const WalkingGuestNPC: React.FC<{
     const px = inputState.playerPos.x;
     const pz = inputState.playerPos.z;
     const distToPlayer = Math.hypot(px - s.x, pz - s.z);
+    const prevX = s.x;
+    const prevZ = s.z;
     const prevYaw = s.yaw;
 
     if (distToPlayer < 3.4) {
-      s.speed *= Math.max(0, 1 - dt * 10);
       const targetYaw = Math.atan2(px - s.x, pz - s.z);
       const dYaw = wrapAngle(targetYaw - s.yaw);
       s.yaw += dYaw * Math.min(1, dt * 6);
@@ -119,7 +119,6 @@ const WalkingGuestNPC: React.FC<{
       s.action = distToPlayer < 2.2 ? 'Talk' : 'Wave';
     } else if (s.pauseTimer > 0) {
       s.pauseTimer -= dt;
-      s.speed *= Math.max(0, 1 - dt * 10);
       s.lookOffset *= Math.max(0, 1 - dt * 4);
       s.action = s.pauseTimer > 1.8 ? 'Idle' : cfg.pauseAction;
     } else {
@@ -138,12 +137,11 @@ const WalkingGuestNPC: React.FC<{
       if (dist < 0.25) {
         s.wpIdx = (s.wpIdx + 1) % cfg.waypoints.length;
         s.pauseTimer = 2.6 + Math.random() * 3.4;
-        s.speed = 0;
         s.action = 'Idle';
       } else {
-        s.speed += (cfg.walkSpeed - s.speed) * Math.min(1, dt * 6);
-        s.x += (dx / dist) * s.speed * dt;
-        s.z += (dz / dist) * s.speed * dt;
+        const step = Math.min(dist, cfg.walkSpeed * dt);
+        s.x += (dx / dist) * step;
+        s.z += (dz / dist) * step;
         const targetYaw = Math.atan2(dx, dz);
         const dYaw = wrapAngle(targetYaw - s.yaw);
         s.yaw += dYaw * Math.min(1, dt * 7);
@@ -152,7 +150,11 @@ const WalkingGuestNPC: React.FC<{
       }
     }
 
+    // Measure actual displacement speed so NPC feet never slide
+    const movedDist = Math.hypot(s.x - prevX, s.z - prevZ);
+    s.speed = dt > 0.0001 ? movedDist / dt : 0;
     s.turnRate = dt > 0.0001 ? wrapAngle(s.yaw - prevYaw) / dt : 0;
+
     const targetY = getGroundHeight(s.x, s.z);
     s.y += (targetY - s.y) * Math.min(1, dt * 12);
 
@@ -194,17 +196,26 @@ export const PlayerAndNPCs: React.FC = () => {
   const draggingRef = useRef(false);
   const lastMouseRef = useRef({ x: 0, y: 0 });
   const prevPromptIdRef = useRef<string | null>(null);
-  const stepSoundTimer = useRef(0);
   const velRef = useRef({ x: 0, z: 0 });
   const turnRateRef = useRef(0);
   const lookOffsetRef = useRef(0);
   const playerActionRef = useRef<HumanAction>('Idle');
 
   useEffect(() => {
+    const clearKeys = () => {
+      inputState.keys.clear();
+      draggingRef.current = false;
+    };
+
+    const onVisibility = () => {
+      if (document.hidden) clearKeys();
+    };
+
     const onKeyDown = (e: KeyboardEvent) => {
       const st = useGameStore.getState();
-      // QA-013: Always allow Escape to dismiss Settings/Pause modal even on Title Screen!
+      // QA-013: Always allow Escape to dismiss Settings/Pause modal even on Title Screen
       if (e.code === 'Escape') {
+        clearKeys();
         if (st.screen === 'intro') st.skipIntro();
         else if (st.activeDialogue) st.closeDialogue();
         else if (st.tabletOpen) st.toggleTablet(false);
@@ -216,6 +227,7 @@ export const PlayerAndNPCs: React.FC = () => {
 
       if (e.code === 'Tab') {
         e.preventDefault();
+        clearKeys();
         st.toggleTablet();
         return;
       }
@@ -241,11 +253,18 @@ export const PlayerAndNPCs: React.FC = () => {
     const dom = gl.domElement;
     const onPointerDown = (e: PointerEvent) => {
       if (useGameStore.getState().screen !== 'playing') return;
+      // Blur focused HUD button so keyboard controls stay crisp on canvas
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
       draggingRef.current = true;
       lastMouseRef.current = { x: e.clientX, y: e.clientY };
     };
     const onPointerUp = () => {
       draggingRef.current = false;
+    };
+    const onContextMenu = (e: MouseEvent) => {
+      if (useGameStore.getState().screen === 'playing') e.preventDefault();
     };
     const onPointerMove = (e: PointerEvent) => {
       const st = useGameStore.getState();
@@ -270,13 +289,19 @@ export const PlayerAndNPCs: React.FC = () => {
 
     window.addEventListener('keydown', onKeyDown);
     window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('blur', clearKeys);
+    document.addEventListener('visibilitychange', onVisibility);
     dom.addEventListener('pointerdown', onPointerDown);
+    dom.addEventListener('contextmenu', onContextMenu);
     window.addEventListener('pointerup', onPointerUp);
     window.addEventListener('pointermove', onPointerMove);
     return () => {
       window.removeEventListener('keydown', onKeyDown);
       window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('blur', clearKeys);
+      document.removeEventListener('visibilitychange', onVisibility);
       dom.removeEventListener('pointerdown', onPointerDown);
+      dom.removeEventListener('contextmenu', onContextMenu);
       window.removeEventListener('pointerup', onPointerUp);
       window.removeEventListener('pointermove', onPointerMove);
     };
@@ -317,11 +342,19 @@ export const PlayerAndNPCs: React.FC = () => {
       inputState.cameraYaw = 0;
       velRef.current.x = 0;
       velRef.current.z = 0;
+      inputState.speed = 0;
       inputState.warpTarget = null;
     }
 
     const frozen = st.tabletOpen || st.pauseOpen || Boolean(st.activeDialogue);
+    if (frozen && inputState.keys.size > 0) {
+      inputState.keys.clear();
+      draggingRef.current = false;
+    }
+
     _move.set(0, 0, 0);
+    let strafeLeft = false;
+    let strafeRight = false;
     const wantsSprint = inputState.keys.has('ShiftLeft') || inputState.keys.has('ShiftRight');
 
     if (!frozen) {
@@ -329,12 +362,17 @@ export const PlayerAndNPCs: React.FC = () => {
       _right.set(Math.cos(inputState.cameraYaw), 0, -Math.sin(inputState.cameraYaw)).normalize();
       if (inputState.keys.has('KeyW') || inputState.keys.has('ArrowUp')) _move.add(_fwd);
       if (inputState.keys.has('KeyS') || inputState.keys.has('ArrowDown')) _move.sub(_fwd);
-      if (inputState.keys.has('KeyD') || inputState.keys.has('ArrowRight')) _move.add(_right);
-      if (inputState.keys.has('KeyA') || inputState.keys.has('ArrowLeft')) _move.sub(_right);
+      if (inputState.keys.has('KeyD') || inputState.keys.has('ArrowRight')) {
+        _move.add(_right);
+        strafeRight = true;
+      }
+      if (inputState.keys.has('KeyA') || inputState.keys.has('ArrowLeft')) {
+        _move.sub(_right);
+        strafeLeft = true;
+      }
     }
 
     const hasMove = _move.lengthSq() > 0.001;
-    // Real-Life Stamina & Exhaustion system
     const canSprint = hasMove && wantsSprint && !inputState.staminaExhausted && inputState.stamina > 2;
     if (canSprint) {
       inputState.stamina = Math.max(0, inputState.stamina - 24 * dt);
@@ -347,42 +385,68 @@ export const PlayerAndNPCs: React.FC = () => {
       }
     }
 
-    const prevYaw = inputState.playerYaw;
+    // Gentle optional camera follow-steer when turning with A/D outdoors without mouse drag
+    const indoorsBefore = inputState.currentRoomId !== null;
+    if (
+      !frozen &&
+      !indoorsBefore &&
+      st.cameraMode === 'thirdperson' &&
+      !draggingRef.current &&
+      document.pointerLockElement !== gl.domElement &&
+      strafeLeft !== strafeRight
+    ) {
+      inputState.cameraYaw += (strafeLeft ? 1 : -1) * 0.42 * dt;
+    }
+
+    // True post-collision velocity physics: Walk = 1.95 m/s, Sprint = 3.75 m/s
+    let targetVx = 0;
+    let targetVz = 0;
     if (hasMove) {
       _move.normalize();
-      const targetSpeed = canSprint ? 6.0 : 3.35;
-      velRef.current.x += (_move.x * targetSpeed - velRef.current.x) * Math.min(1, dt * 11);
-      velRef.current.z += (_move.z * targetSpeed - velRef.current.z) * Math.min(1, dt * 11);
+      const targetSpeed = canSprint ? 3.75 : 1.95;
+      targetVx = _move.x * targetSpeed;
+      targetVz = _move.z * targetSpeed;
+    }
 
+    const blend = hasMove ? 1 - Math.exp(-13 * dt) : 1 - Math.exp(-16 * dt);
+    velRef.current.x += (targetVx - velRef.current.x) * blend;
+    velRef.current.z += (targetVz - velRef.current.z) * blend;
+    if (!hasMove && Math.hypot(velRef.current.x, velRef.current.z) < 0.06) {
+      velRef.current.x = 0;
+      velRef.current.z = 0;
+    }
+
+    const prevX = inputState.playerPos.x;
+    const prevZ = inputState.playerPos.z;
+    const prevYaw = inputState.playerYaw;
+
+    // Move & collide EVERY frame (both accelerating and decelerating)
+    if (velRef.current.x !== 0 || velRef.current.z !== 0) {
       inputState.playerPos.x += velRef.current.x * dt;
       inputState.playerPos.z += velRef.current.z * dt;
       resolvePlayerCollisions(inputState.playerPos, 0.36, st.expansions.laundry_room);
+    }
 
+    // Sync velocity back to TRUE post-collision displacement (zero wall moonwalk / stop-in-place!)
+    const realVx = dt > 0.0001 ? (inputState.playerPos.x - prevX) / dt : 0;
+    const realVz = dt > 0.0001 ? (inputState.playerPos.z - prevZ) / dt : 0;
+    velRef.current.x = realVx;
+    velRef.current.z = realVz;
+    const realSpeed = Math.hypot(realVx, realVz);
+
+    inputState.speed = realSpeed;
+    inputState.isMoving = realSpeed > 0.14;
+    inputState.isSprinting = canSprint && realSpeed > 2.2;
+
+    if (hasMove && realSpeed > 0.12) {
       const targetYaw = Math.atan2(_move.x, _move.z);
       const diff = wrapAngle(targetYaw - inputState.playerYaw);
-      inputState.playerYaw += diff * Math.min(1, dt * 10);
-      inputState.speed = Math.hypot(velRef.current.x, velRef.current.z);
-      inputState.isMoving = inputState.speed > 0.2;
-      inputState.isSprinting = canSprint;
-
-      stepSoundTimer.current += dt;
-      const stepEvery = canSprint ? 0.28 : 0.44;
-      if (stepSoundTimer.current >= stepEvery) {
-        stepSoundTimer.current = 0;
-        audioEngine.playFootstep(canSprint, inputState.currentRoomId !== null);
-      }
-    } else {
-      velRef.current.x *= Math.max(0, 1 - dt * 13);
-      velRef.current.z *= Math.max(0, 1 - dt * 13);
-      inputState.speed = Math.hypot(velRef.current.x, velRef.current.z);
-      inputState.isMoving = false;
-      inputState.isSprinting = false;
-      stepSoundTimer.current = 0.25;
+      inputState.playerYaw += diff * Math.min(1, dt * 11);
     }
 
     turnRateRef.current = dt > 0.0001 ? wrapAngle(inputState.playerYaw - prevYaw) / dt : 0;
 
-    // Smooth physical walkway step-up height grounding (QA-017)
+    // Smooth physical walkway step-up height grounding
     const groundY = getGroundHeight(inputState.playerPos.x, inputState.playerPos.z);
     inputState.playerPos.y += (groundY - inputState.playerPos.y) * Math.min(1, dt * 14);
     inputState.currentRoomId = detectRoomAt(inputState.playerPos.x, inputState.playerPos.z);
@@ -398,13 +462,12 @@ export const PlayerAndNPCs: React.FC = () => {
         inputState.playerYaw += wrapAngle(faceYaw - inputState.playerYaw) * Math.min(1, dt * 6);
         lookOffsetRef.current = 0;
       }
-    } else if (pulseActive && inputState.actionPulse?.kind === 'talk') {
+    } else if (!inputState.isMoving && pulseActive && inputState.actionPulse?.kind === 'talk') {
       playerActionRef.current = 'Talk';
-    } else if (pulseActive) {
+    } else if (!inputState.isMoving && pulseActive) {
       playerActionRef.current = 'Wave';
     } else {
       playerActionRef.current = 'Idle';
-      // Gently turn head toward closest nearby NPC (< 3.8m)
       let foundLook = 0;
       let bestDist = 3.8;
       for (const k in inputState.npcPositions) {
@@ -461,10 +524,14 @@ export const PlayerAndNPCs: React.FC = () => {
       );
       clipCameraSegment(_shoulder, _desiredCam, _clippedCam, true, inputState.currentRoomId);
       camera.position.lerp(_clippedCam, Math.min(1, dt * 13));
-      _camTarget.set(inputState.playerPos.x, inputState.playerPos.y + 1.32, inputState.playerPos.z - 0.8);
+      // Follow cameraYaw indoors so turning around to exit a room looks straight out the door!
+      _camTarget.set(
+        inputState.playerPos.x - Math.sin(inputState.cameraYaw) * 0.65,
+        inputState.playerPos.y + 1.35,
+        inputState.playerPos.z - Math.cos(inputState.cameraYaw) * 0.65
+      );
       camera.lookAt(_camTarget);
     } else {
-      // QA-008: Spring-arm camera collision pullback against parked SUVs, motel walls & fences!
       _shoulder.set(inputState.playerPos.x, inputState.playerPos.y + 1.48, inputState.playerPos.z);
       const dist = 5.0;
       const height = inputState.playerPos.y + 1.95 + Math.sin(inputState.cameraPitch) * 2.4;
@@ -520,11 +587,7 @@ export const PlayerAndNPCs: React.FC = () => {
           getAction={() => playerActionRef.current}
           getTurnRate={() => turnRateRef.current}
           getLookYawOffset={() => lookOffsetRef.current}
-        />
-        <MotionBlurTrail
-          kind="player"
-          color="#9ab0c4"
-          getSpeed={() => (inputState.isSprinting ? inputState.speed : 0)}
+          onFootstep={() => audioEngine.playFootstep(inputState.isSprinting, inputState.currentRoomId !== null)}
         />
       </group>
 
