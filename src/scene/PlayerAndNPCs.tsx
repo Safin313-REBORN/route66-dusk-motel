@@ -3,7 +3,9 @@ import { useFrame, useThree } from '@react-three/fiber';
 import * as THREE from 'three';
 import { DYNAMIC_EVENTS, GUESTS, ROOM_DEFS } from '../data/motelData';
 import {
+  clipCameraSegment,
   detectRoomAt,
+  getGroundHeight,
   inputState,
   NearbyPrompt,
   resolvePlayerCollisions,
@@ -16,12 +18,11 @@ import { MotionBlurTrail } from './PerObjectMotionBlur';
 interface GuestConfig {
   human: HumanId;
   height: number;
-  waypoints: Array<[number, number]>; // [x, z] safe walkway & lot routes
+  waypoints: Array<[number, number]>;
   pauseAction: HumanAction;
   walkSpeed: number;
 }
 
-// Each guest patrols a realistic courtyard route, pauses to talk/look/wave, and greets the player!
 const GUEST_CONFIGS: Record<string, GuestConfig> = {
   big_earl: {
     human: 'andre_casual',
@@ -73,6 +74,12 @@ const GUEST_CONFIGS: Record<string, GuestConfig> = {
   },
 };
 
+function wrapAngle(a: number): number {
+  while (a > Math.PI) a -= Math.PI * 2;
+  while (a < -Math.PI) a += Math.PI * 2;
+  return a;
+}
+
 const WalkingGuestNPC: React.FC<{
   guestId: string;
   checkedInRoomId: number | null;
@@ -83,8 +90,11 @@ const WalkingGuestNPC: React.FC<{
 
   const ai = useRef({
     x: cfg.waypoints[0][0],
+    y: getGroundHeight(cfg.waypoints[0][0], cfg.waypoints[0][1]),
     z: cfg.waypoints[0][1],
     yaw: 0,
+    turnRate: 0,
+    lookOffset: 0,
     wpIdx: 1,
     pauseTimer: phaseOffset * 1.4,
     speed: 0,
@@ -98,22 +108,21 @@ const WalkingGuestNPC: React.FC<{
     const px = inputState.playerPos.x;
     const pz = inputState.playerPos.z;
     const distToPlayer = Math.hypot(px - s.x, pz - s.z);
+    const prevYaw = s.yaw;
 
-    // Pause, face player & wave/talk warmly when player walks close!
     if (distToPlayer < 3.4) {
       s.speed *= Math.max(0, 1 - dt * 10);
       const targetYaw = Math.atan2(px - s.x, pz - s.z);
-      let dYaw = targetYaw - s.yaw;
-      while (dYaw > Math.PI) dYaw -= Math.PI * 2;
-      while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+      const dYaw = wrapAngle(targetYaw - s.yaw);
       s.yaw += dYaw * Math.min(1, dt * 6);
+      s.lookOffset = wrapAngle(targetYaw - s.yaw);
       s.action = distToPlayer < 2.2 ? 'Talk' : 'Wave';
     } else if (s.pauseTimer > 0) {
       s.pauseTimer -= dt;
       s.speed *= Math.max(0, 1 - dt * 10);
+      s.lookOffset *= Math.max(0, 1 - dt * 4);
       s.action = s.pauseTimer > 1.8 ? 'Idle' : cfg.pauseAction;
     } else {
-      // Determine target waypoint (if checked in, stroll in front of assigned room!)
       let tx = cfg.waypoints[s.wpIdx][0];
       let tz = cfg.waypoints[s.wpIdx][1];
       if (checkedInRoomId && checkedInRoomId >= 1 && checkedInRoomId <= 6) {
@@ -136,29 +145,37 @@ const WalkingGuestNPC: React.FC<{
         s.x += (dx / dist) * s.speed * dt;
         s.z += (dz / dist) * s.speed * dt;
         const targetYaw = Math.atan2(dx, dz);
-        let dYaw = targetYaw - s.yaw;
-        while (dYaw > Math.PI) dYaw -= Math.PI * 2;
-        while (dYaw < -Math.PI) dYaw += Math.PI * 2;
+        const dYaw = wrapAngle(targetYaw - s.yaw);
         s.yaw += dYaw * Math.min(1, dt * 7);
+        s.lookOffset = 0;
         s.action = 'Walk';
       }
     }
 
+    s.turnRate = dt > 0.0001 ? wrapAngle(s.yaw - prevYaw) / dt : 0;
+    const targetY = getGroundHeight(s.x, s.z);
+    s.y += (targetY - s.y) * Math.min(1, dt * 12);
+
     inputState.npcPositions[guestId] = { x: s.x, z: s.z };
 
     if (grpRef.current) {
-      grpRef.current.position.set(s.x, 0.1, s.z);
+      grpRef.current.position.set(s.x, s.y, s.z);
       grpRef.current.rotation.y = s.yaw;
     }
   });
 
   return (
-    <group ref={grpRef} position={[cfg.waypoints[0][0], 0.1, cfg.waypoints[0][1]]}>
+    <group
+      ref={grpRef}
+      position={[cfg.waypoints[0][0], getGroundHeight(cfg.waypoints[0][0], cfg.waypoints[0][1]), cfg.waypoints[0][1]]}
+    >
       <RiggedCharacter
         human={cfg.human}
         targetHeight={cfg.height}
         getSpeed={() => ai.current.speed}
         getAction={() => ai.current.action}
+        getTurnRate={() => ai.current.turnRate}
+        getLookYawOffset={() => ai.current.lookOffset}
         phaseOffset={phaseOffset}
       />
     </group>
@@ -169,21 +186,30 @@ export const PlayerAndNPCs: React.FC = () => {
   const { camera, gl } = useThree();
   const screen = useGameStore((s) => s.screen);
   const guests = useGameStore((s) => s.guests);
+  const flashlightOn = useGameStore((s) => s.flashlightOn);
 
   const playerRef = useRef<THREE.Group>(null);
+  const flashRef = useRef<THREE.SpotLight>(null);
+  const flashTarget = useMemo(() => new THREE.Object3D(), []);
   const draggingRef = useRef(false);
   const lastMouseRef = useRef({ x: 0, y: 0 });
   const prevPromptIdRef = useRef<string | null>(null);
   const stepSoundTimer = useRef(0);
+  const velRef = useRef({ x: 0, z: 0 });
+  const turnRateRef = useRef(0);
+  const lookOffsetRef = useRef(0);
+  const playerActionRef = useRef<HumanAction>('Idle');
 
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const st = useGameStore.getState();
+      // QA-013: Always allow Escape to dismiss Settings/Pause modal even on Title Screen!
       if (e.code === 'Escape') {
         if (st.screen === 'intro') st.skipIntro();
         else if (st.activeDialogue) st.closeDialogue();
         else if (st.tabletOpen) st.toggleTablet(false);
-        else if (st.screen === 'playing') st.togglePause();
+        else if (st.pauseOpen) st.togglePause(false);
+        else if (st.screen === 'playing') st.togglePause(true);
         return;
       }
       if (st.screen !== 'playing') return;
@@ -196,6 +222,8 @@ export const PlayerAndNPCs: React.FC = () => {
       if (st.tabletOpen || st.pauseOpen || st.activeDialogue) return;
 
       if (e.code === 'KeyV') st.toggleCameraMode();
+      else if (e.code === 'KeyF') st.toggleFlashlight();
+      else if (e.code === 'KeyM') st.toggleMinimap();
       else if (e.code === 'Digit1') st.setActiveTool(1);
       else if (e.code === 'Digit2') st.setActiveTool(2);
       else if (e.code === 'Digit3') st.setActiveTool(3);
@@ -255,7 +283,9 @@ export const PlayerAndNPCs: React.FC = () => {
   }, [gl]);
 
   const _camTarget = useMemo(() => new THREE.Vector3(), []);
+  const _shoulder = useMemo(() => new THREE.Vector3(), []);
   const _desiredCam = useMemo(() => new THREE.Vector3(), []);
+  const _clippedCam = useMemo(() => new THREE.Vector3(), []);
   const _fwd = useMemo(() => new THREE.Vector3(), []);
   const _right = useMemo(() => new THREE.Vector3(), []);
   const _move = useMemo(() => new THREE.Vector3(), []);
@@ -280,15 +310,19 @@ export const PlayerAndNPCs: React.FC = () => {
     if (st.screen !== 'playing') return;
 
     if (inputState.warpTarget) {
-      inputState.playerPos.set(inputState.warpTarget.x, 0, inputState.warpTarget.z);
+      const wx = inputState.warpTarget.x;
+      const wz = inputState.warpTarget.z;
+      inputState.playerPos.set(wx, getGroundHeight(wx, wz), wz);
       inputState.playerYaw = inputState.warpTarget.yaw;
       inputState.cameraYaw = 0;
+      velRef.current.x = 0;
+      velRef.current.z = 0;
       inputState.warpTarget = null;
     }
 
     const frozen = st.tabletOpen || st.pauseOpen || Boolean(st.activeDialogue);
     _move.set(0, 0, 0);
-    const sprinting = inputState.keys.has('ShiftLeft') || inputState.keys.has('ShiftRight');
+    const wantsSprint = inputState.keys.has('ShiftLeft') || inputState.keys.has('ShiftRight');
 
     if (!frozen) {
       _fwd.set(-Math.sin(inputState.cameraYaw), 0, -Math.cos(inputState.cameraYaw)).normalize();
@@ -299,36 +333,92 @@ export const PlayerAndNPCs: React.FC = () => {
       if (inputState.keys.has('KeyA') || inputState.keys.has('ArrowLeft')) _move.sub(_right);
     }
 
-    if (_move.lengthSq() > 0.001) {
+    const hasMove = _move.lengthSq() > 0.001;
+    // Real-Life Stamina & Exhaustion system
+    const canSprint = hasMove && wantsSprint && !inputState.staminaExhausted && inputState.stamina > 2;
+    if (canSprint) {
+      inputState.stamina = Math.max(0, inputState.stamina - 24 * dt);
+      if (inputState.stamina <= 0.1) inputState.staminaExhausted = true;
+    } else {
+      const regenRate = hasMove ? 9 : 18;
+      inputState.stamina = Math.min(100, inputState.stamina + regenRate * dt);
+      if (inputState.staminaExhausted && inputState.stamina >= 25) {
+        inputState.staminaExhausted = false;
+      }
+    }
+
+    const prevYaw = inputState.playerYaw;
+    if (hasMove) {
       _move.normalize();
-      const targetSpeed = sprinting ? 6.2 : 3.4;
-      inputState.speed += (targetSpeed - inputState.speed) * Math.min(1, dt * 10);
-      inputState.playerPos.addScaledVector(_move, inputState.speed * dt);
-      resolvePlayerCollisions(inputState.playerPos);
+      const targetSpeed = canSprint ? 6.0 : 3.35;
+      velRef.current.x += (_move.x * targetSpeed - velRef.current.x) * Math.min(1, dt * 11);
+      velRef.current.z += (_move.z * targetSpeed - velRef.current.z) * Math.min(1, dt * 11);
+
+      inputState.playerPos.x += velRef.current.x * dt;
+      inputState.playerPos.z += velRef.current.z * dt;
+      resolvePlayerCollisions(inputState.playerPos, 0.36, st.expansions.laundry_room);
 
       const targetYaw = Math.atan2(_move.x, _move.z);
-      let diff = targetYaw - inputState.playerYaw;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
+      const diff = wrapAngle(targetYaw - inputState.playerYaw);
       inputState.playerYaw += diff * Math.min(1, dt * 10);
-      inputState.isMoving = true;
-      inputState.isSprinting = sprinting;
+      inputState.speed = Math.hypot(velRef.current.x, velRef.current.z);
+      inputState.isMoving = inputState.speed > 0.2;
+      inputState.isSprinting = canSprint;
 
-      // Synced footstep Foley audio (wet asphalt outdoors vs warm wood indoors!)
       stepSoundTimer.current += dt;
-      const stepEvery = sprinting ? 0.28 : 0.44;
+      const stepEvery = canSprint ? 0.28 : 0.44;
       if (stepSoundTimer.current >= stepEvery) {
         stepSoundTimer.current = 0;
-        audioEngine.playFootstep(sprinting, inputState.currentRoomId !== null);
+        audioEngine.playFootstep(canSprint, inputState.currentRoomId !== null);
       }
     } else {
-      inputState.speed *= Math.max(0, 1 - dt * 12);
+      velRef.current.x *= Math.max(0, 1 - dt * 13);
+      velRef.current.z *= Math.max(0, 1 - dt * 13);
+      inputState.speed = Math.hypot(velRef.current.x, velRef.current.z);
       inputState.isMoving = false;
       inputState.isSprinting = false;
       stepSoundTimer.current = 0.25;
     }
 
+    turnRateRef.current = dt > 0.0001 ? wrapAngle(inputState.playerYaw - prevYaw) / dt : 0;
+
+    // Smooth physical walkway step-up height grounding (QA-017)
+    const groundY = getGroundHeight(inputState.playerPos.x, inputState.playerPos.z);
+    inputState.playerPos.y += (groundY - inputState.playerPos.y) * Math.min(1, dt * 14);
     inputState.currentRoomId = detectRoomAt(inputState.playerPos.x, inputState.playerPos.z);
+
+    // Contextual Real-Life Player Action & Living Head-Look
+    const pulseActive = inputState.actionPulse && inputState.simTime < inputState.actionPulse.until;
+    if (st.activeDialogue) {
+      playerActionRef.current = 'Talk';
+      const speakingGuest = GUESTS.find((g) => g.dialogueId === st.activeDialogue?.id);
+      const np = speakingGuest ? inputState.npcPositions[speakingGuest.id] : null;
+      if (np) {
+        const faceYaw = Math.atan2(np.x - inputState.playerPos.x, np.z - inputState.playerPos.z);
+        inputState.playerYaw += wrapAngle(faceYaw - inputState.playerYaw) * Math.min(1, dt * 6);
+        lookOffsetRef.current = 0;
+      }
+    } else if (pulseActive && inputState.actionPulse?.kind === 'talk') {
+      playerActionRef.current = 'Talk';
+    } else if (pulseActive) {
+      playerActionRef.current = 'Wave';
+    } else {
+      playerActionRef.current = 'Idle';
+      // Gently turn head toward closest nearby NPC (< 3.8m)
+      let foundLook = 0;
+      let bestDist = 3.8;
+      for (const k in inputState.npcPositions) {
+        const np = inputState.npcPositions[k];
+        const d = Math.hypot(np.x - inputState.playerPos.x, np.z - inputState.playerPos.z);
+        if (d < bestDist) {
+          bestDist = d;
+          foundLook = wrapAngle(
+            Math.atan2(np.x - inputState.playerPos.x, np.z - inputState.playerPos.z) - inputState.playerYaw
+          );
+        }
+      }
+      lookOffsetRef.current = foundLook;
+    }
 
     if (playerRef.current) {
       playerRef.current.position.copy(inputState.playerPos);
@@ -336,9 +426,24 @@ export const PlayerAndNPCs: React.FC = () => {
       playerRef.current.visible = st.cameraMode === 'thirdperson';
     }
 
+    // Real-Life Tactical Flashlight ([F]) following camera look vector
+    if (flashRef.current && st.flashlightOn) {
+      flashRef.current.position.set(
+        inputState.playerPos.x,
+        inputState.playerPos.y + 1.48,
+        inputState.playerPos.z
+      );
+      flashTarget.position.set(
+        inputState.playerPos.x - Math.sin(inputState.cameraYaw) * Math.cos(inputState.cameraPitch) * 10,
+        inputState.playerPos.y + 1.35 - Math.sin(inputState.cameraPitch) * 6,
+        inputState.playerPos.z - Math.cos(inputState.cameraYaw) * Math.cos(inputState.cameraPitch) * 10
+      );
+      flashTarget.updateMatrixWorld();
+    }
+
     const indoors = inputState.currentRoomId !== null;
     if (st.cameraMode === 'firstperson') {
-      _desiredCam.set(inputState.playerPos.x, 1.62, inputState.playerPos.z);
+      _desiredCam.set(inputState.playerPos.x, inputState.playerPos.y + 1.62, inputState.playerPos.z);
       camera.position.lerp(_desiredCam, Math.min(1, dt * 16));
       const lookX =
         camera.position.x - Math.sin(inputState.cameraYaw) * Math.cos(inputState.cameraPitch) * 6;
@@ -347,21 +452,22 @@ export const PlayerAndNPCs: React.FC = () => {
         camera.position.z - Math.cos(inputState.cameraYaw) * Math.cos(inputState.cameraPitch) * 6;
       camera.lookAt(lookX, lookY, lookZ);
     } else if (indoors) {
-      const rDist = 2.45;
+      _shoulder.set(inputState.playerPos.x, inputState.playerPos.y + 1.42, inputState.playerPos.z);
+      const rDist = 2.4;
       _desiredCam.set(
         inputState.playerPos.x + Math.sin(inputState.cameraYaw) * rDist,
-        1.78,
-        Math.max(
-          -10.2,
-          Math.min(-4.55, inputState.playerPos.z + Math.cos(inputState.cameraYaw) * rDist)
-        )
+        inputState.playerPos.y + 1.78,
+        inputState.playerPos.z + Math.cos(inputState.cameraYaw) * rDist
       );
-      camera.position.lerp(_desiredCam, Math.min(1, dt * 12));
-      _camTarget.set(inputState.playerPos.x, 1.32, inputState.playerPos.z - 0.8);
+      clipCameraSegment(_shoulder, _desiredCam, _clippedCam, true, inputState.currentRoomId);
+      camera.position.lerp(_clippedCam, Math.min(1, dt * 13));
+      _camTarget.set(inputState.playerPos.x, inputState.playerPos.y + 1.32, inputState.playerPos.z - 0.8);
       camera.lookAt(_camTarget);
     } else {
-      const dist = 5.2;
-      const height = 1.95 + Math.sin(inputState.cameraPitch) * 2.4;
+      // QA-008: Spring-arm camera collision pullback against parked SUVs, motel walls & fences!
+      _shoulder.set(inputState.playerPos.x, inputState.playerPos.y + 1.48, inputState.playerPos.z);
+      const dist = 5.0;
+      const height = inputState.playerPos.y + 1.95 + Math.sin(inputState.cameraPitch) * 2.4;
       const hDist = Math.cos(inputState.cameraPitch) * dist;
       const offX = Math.cos(inputState.cameraYaw) * 0.4;
       const offZ = -Math.sin(inputState.cameraYaw) * 0.4;
@@ -370,10 +476,11 @@ export const PlayerAndNPCs: React.FC = () => {
         Math.max(1.05, height),
         inputState.playerPos.z + Math.cos(inputState.cameraYaw) * hDist + offZ
       );
-      camera.position.lerp(_desiredCam, Math.min(1, dt * 10));
+      clipCameraSegment(_shoulder, _desiredCam, _clippedCam, false, null);
+      camera.position.lerp(_clippedCam, Math.min(1, dt * 11));
       _camTarget.set(
         inputState.playerPos.x + offX * 0.35,
-        1.25,
+        inputState.playerPos.y + 1.25,
         inputState.playerPos.z + offZ * 0.35
       );
       camera.lookAt(_camTarget);
@@ -389,12 +496,30 @@ export const PlayerAndNPCs: React.FC = () => {
 
   return (
     <group>
-      <group ref={playerRef} position={[-13.0, 0, -0.5]}>
+      <primitive object={flashTarget} />
+      {flashlightOn && screen === 'playing' && (
+        <spotLight
+          ref={flashRef}
+          target={flashTarget}
+          color="#fff2d6"
+          intensity={18}
+          distance={24}
+          angle={0.48}
+          penumbra={0.65}
+          decay={2}
+          castShadow={false}
+        />
+      )}
+
+      <group ref={playerRef} position={[-13.0, 0.005, -0.5]}>
         <RiggedCharacter
           human="ryan_smart"
           targetHeight={1.78}
           getSpeed={() => inputState.speed}
           getSprinting={() => inputState.isSprinting}
+          getAction={() => playerActionRef.current}
+          getTurnRate={() => turnRateRef.current}
+          getLookYawOffset={() => lookOffsetRef.current}
         />
         <MotionBlurTrail
           kind="player"
@@ -428,7 +553,7 @@ function computeNearestPrompt(
 
   if (st.activeEvent) {
     const ev = DYNAMIC_EVENTS[st.activeEvent];
-    if (Math.hypot(px - ev.pos[0], pz - ev.pos[2]) < 3.4) {
+    if (Math.hypot(px - ev.pos[0], pz - ev.pos[2]) < 3.8) {
       return {
         id: `ev_${ev.id}`,
         label: `[E] ${ev.actionLabel}`,
@@ -485,7 +610,6 @@ function computeNearestPrompt(
     }
   }
 
-  // Track live moving NPC world coordinates!
   for (let i = 0; i < st.guests.length; i++) {
     const g = st.guests[i];
     if (g.status === 'departed' || g.status === 'reported') continue;
@@ -496,7 +620,7 @@ function computeNearestPrompt(
     if (Math.hypot(px - gx, pz - gz) < 2.6) {
       return {
         id: `guest_${g.id}`,
-        label: `[E] Talk to ${def.name}`,
+        label: g.dialogueCompleted ? `[E] Greet ${def.name}` : `[E] Talk to ${def.name}`,
         sublabel: def.role,
         actionType: 'guest',
         guestId: g.id,
@@ -517,7 +641,7 @@ function computeNearestPrompt(
     return {
       id: 'basement_hatch',
       label: '[E] Inspect Locked Basement',
-      sublabel: `Clues: ${st.cluesFound.length}/2`,
+      sublabel: `Clues: ${Math.min(2, st.cluesFound.length)}/2`,
       actionType: 'basement_hatch',
     };
   }

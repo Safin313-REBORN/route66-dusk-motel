@@ -17,7 +17,7 @@ export const PauseSettingsModal: React.FC = () => {
             {screen === 'title' ? 'Settings' : 'Pause & Settings'}
           </div>
           <button className="btn btn-sm" onClick={() => togglePause(false)}>
-            <X size={14} /> Resume
+            <X size={14} /> {screen === 'title' ? 'Close' : 'Resume'}
           </button>
         </div>
 
@@ -66,11 +66,11 @@ export const PauseSettingsModal: React.FC = () => {
           <div className="item-card">
             <div className="stat-label">Controls</div>
             <div className="mono" style={{ fontSize: 11, color: '#aeb6c4', lineHeight: 1.65 }}>
-              WASD / Arrows: Move · Shift: Sprint · Drag Mouse: 360° Orbit
+              WASD / Arrows: Move · Shift: Sprint (Stamina) · Drag Mouse: 360° Orbit
               <br />
-              V: 3rd/1st Person · E: Interact · 1-5: Renovation Tools
+              V: 3rd/1st Person · F: Flashlight · M: Radar Map · E: Interact
               <br />
-              R: Rotate Furniture · Tab: Motel Tablet · Esc: Pause / Skip Intro
+              1-5: Tools · R: Rotate · Tab: Motel Tablet · Esc: Pause / Close
             </div>
           </div>
 

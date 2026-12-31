@@ -64,7 +64,7 @@ const DesertMesas: React.FC = () => {
 
 // Classic Route 66 wooden telephone poles along far north easement (Z = -19.5 — NEVER blocks camera!)
 const HighwayPowerLines: React.FC = () => {
-  const poleXs = useMemo(() => [-62, -38, -14, 10, 34, 58], []);
+  const poleXs = useMemo(() => [-90, -62, -38, -14, 10, 34, 58, 86], []);
   const barkTex = useMemo(() => getPBRSet('bark', 1, 3), []);
 
   const lineGeos = useMemo(() => {
@@ -896,40 +896,63 @@ export const Route66World: React.FC = () => {
       )}
       <PHProp name="concrete_road_barrier" position={[-20.5, 0, 15.8]} scale={1.0} />
       <PHProp name="concrete_road_barrier" position={[21.5, 0, 15.8]} scale={1.0} />
-      {/* Chainlink fence perimeter flanking west & east lot */}
+      {/* Chainlink fence perimeter flanking west & east lot with continuous steel wire panel (QA-017) */}
       <PHProp name="modular_chainlink_fence" position={[-24.2, 0, -4.0]} rotation={[0, Math.PI / 2, 0]} scale={1.0} />
       <PHProp name="modular_chainlink_fence" position={[24.6, 0, -4.0]} rotation={[0, Math.PI / 2, 0]} scale={1.0} />
+      <group position={[24.6, 0, -4.2]}>
+        {/* Continuous top/bottom steel fence rails & wire mesh filling bare east posts */}
+        <mesh position={[0, 2.05, 0]}>
+          <boxGeometry args={[0.05, 0.05, 11.4]} />
+          <meshStandardMaterial color="#4e555e" metalness={0.82} roughness={0.38} />
+        </mesh>
+        <mesh position={[0, 0.08, 0]}>
+          <boxGeometry args={[0.05, 0.05, 11.4]} />
+          <meshStandardMaterial color="#4e555e" metalness={0.82} roughness={0.38} />
+        </mesh>
+        <mesh position={[0, 1.06, 0]} rotation={[0, Math.PI / 2, 0]}>
+          <planeGeometry args={[11.4, 1.98]} />
+          <meshStandardMaterial
+            color="#3d434c"
+            metalness={0.75}
+            roughness={0.55}
+            transparent
+            opacity={0.42}
+            side={THREE.DoubleSide}
+            wireframe
+          />
+        </mesh>
+      </group>
 
-      {/* Parked Guest Cars — ALL Real Sculpted 3D GLB Vehicles (SUV, Porsche, Ferrari, Concept)! */}
+      {/* Parked Guest Cars — ALL Real Sculpted 3D GLB Vehicles centered cleanly in painted stalls! */}
       {guests.map((g, idx) => {
         if (g.status === 'departed' || g.status === 'reported') return null;
         const def = GUESTS[idx];
-        const bx = -8.0 + def.parkingBay * 4.5;
+        const bx = -7.8 + def.parkingBay * 4.5;
         const model = GUEST_CAR_MODEL[def.parkingBay] ?? 'porsche';
         return (
           <RealCar
             key={g.id}
             model={model}
             color={def.parkingBay === 3 ? '#732126' : def.carColor}
-            position={[bx, 0, 1.9]}
+            position={[bx, 0, 2.25]}
             rotationY={Math.PI}
           />
         );
       })}
 
       {/* Uncle Hal's Photoscanned Tarped Vintage Car in Bay 5 */}
-      <group position={[14.5, 0, 2.0]}>
+      <group position={[14.5, 0, 2.15]}>
         <ContactBlob pos={[0, 0, 0]} size={3.6} opacity={0.85} />
         <PHProp name="covered_car" position={[0, 0, 0]} rotation={[0, Math.PI, 0]} scale={1.05} />
       </group>
 
-      {/* Player's own Porsche parked cleanly in the asphalt courtyard (clear of Reception sidewalk!) */}
+      {/* Player's own Porsche parked cleanly in the courtyard (clear of Reception sidewalk & Coin Laundry!) */}
       {screen !== 'intro' && (
         <RealCar
           model="porsche"
           color="#2c3a47"
-          position={[-16.2, 0, 5.2]}
-          rotationY={Math.PI * 0.78}
+          position={[-15.4, 0, 6.8]}
+          rotationY={Math.PI * 0.85}
         />
       )}
 
@@ -993,10 +1016,68 @@ export const Route66World: React.FC = () => {
         </mesh>
       )}
       {activeEvent === 'trash_critter' && (
-        <mesh position={[-7.6, 0.28, 12.1]} castShadow>
-          <sphereGeometry args={[0.28, 12, 12]} />
-          <meshStandardMaterial color="#5c5956" roughness={0.95} />
-        </mesh>
+        <group position={[-7.6, 0, 12.1]}>
+          <ContactBlob pos={[0, 0, 0]} size={2.2} opacity={0.78} />
+          {/* Tipped metal trash can & spilled trash bag (QA-014 — replaces plain grey sphere!) */}
+          <PHProp name="metal_trash_can" position={[-0.65, 0.23, 0.1]} rotation={[0.04, 0.5, Math.PI * 0.48]} scale={0.95} />
+          <PHProp name="trashbag" position={[0.25, 0, 0.35]} rotation={[0, 1.1, 0]} scale={0.85} />
+          {/* Stylized Desert Raccoon with bandit mask, ears & striped tail */}
+          <group position={[0.15, 0, -0.25]} rotation={[0, 0.6, 0]}>
+            {/* Torso */}
+            <mesh position={[0, 0.2, 0]} rotation={[Math.PI * 0.5, 0, 0]} castShadow>
+              <capsuleGeometry args={[0.15, 0.32, 6, 10]} />
+              <meshStandardMaterial color="#4f4d4b" roughness={0.95} />
+            </mesh>
+            {/* Head */}
+            <mesh position={[0, 0.3, 0.26]} castShadow>
+              <sphereGeometry args={[0.125, 10, 10]} />
+              <meshStandardMaterial color="#73706c" roughness={0.94} />
+            </mesh>
+            {/* Bandit mask */}
+            <mesh position={[0, 0.31, 0.355]}>
+              <boxGeometry args={[0.17, 0.055, 0.04]} />
+              <meshStandardMaterial color="#181716" roughness={0.9} />
+            </mesh>
+            {/* Reflective amber eyes */}
+            {[-0.045, 0.045].map((ex, i) => (
+              <mesh key={i} position={[ex, 0.315, 0.38]}>
+                <sphereGeometry args={[0.015, 6, 6]} />
+                <meshStandardMaterial color="#ffd56a" emissive="#ffb02e" emissiveIntensity={2.1} />
+              </mesh>
+            ))}
+            {/* Snout */}
+            <mesh position={[0, 0.275, 0.39]} rotation={[Math.PI * 0.5, 0, 0]}>
+              <coneGeometry args={[0.045, 0.09, 6]} />
+              <meshStandardMaterial color="#232120" roughness={0.9} />
+            </mesh>
+            {/* Pointed ears */}
+            {[-0.08, 0.08].map((ex, i) => (
+              <mesh key={i} position={[ex, 0.41, 0.24]} rotation={[0, 0, ex > 0 ? -0.25 : 0.25]}>
+                <coneGeometry args={[0.036, 0.075, 6]} />
+                <meshStandardMaterial color="#383635" roughness={0.95} />
+              </mesh>
+            ))}
+            {/* Striped ringed tail */}
+            {[0, 1, 2, 3].map((seg) => (
+              <mesh key={seg} position={[0, 0.24 + seg * 0.035, -0.28 - seg * 0.1]} rotation={[0.55, 0, 0]}>
+                <cylinderGeometry args={[0.068 - seg * 0.008, 0.072 - seg * 0.008, 0.11, 8]} />
+                <meshStandardMaterial color={seg % 2 === 0 ? '#1b1a1a' : '#85807a'} roughness={0.95} />
+              </mesh>
+            ))}
+            {/* Ground paws */}
+            {[
+              [-0.1, 0.16],
+              [0.1, 0.16],
+              [-0.1, -0.14],
+              [0.1, -0.14],
+            ].map(([px, pz], i) => (
+              <mesh key={i} position={[px, 0.07, pz]} castShadow>
+                <cylinderGeometry args={[0.032, 0.028, 0.14, 6]} />
+                <meshStandardMaterial color="#201e1d" roughness={0.95} />
+              </mesh>
+            ))}
+          </group>
+        </group>
       )}
 
       {/* Sunset Fuel Gas Station (West) — Corrugated canopy + brick kiosk + bollards */}

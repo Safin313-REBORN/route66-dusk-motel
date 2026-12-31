@@ -164,6 +164,8 @@ export interface EventDef {
   description: string;
   locationLabel: string;
   pos: [number, number, number];
+  warpPos: [number, number, number];
+  warpYaw: number;
   rewardCash: number;
   rewardRep: number;
   penaltyNote: string;
@@ -302,13 +304,13 @@ export const FURNITURE_CATALOG: Record<FurnitureId, FurnitureDef> = {
   },
   vintage_lamp: {
     id: 'vintage_lamp',
-    name: 'Brass Floor Lamp',
+    name: 'Vintage Brass Oil Lamp & Stand',
     cost: 45,
     starBonus: 0.25,
     category: 'lighting',
     footprint: [0.55, 0.55],
     archetypeBias: { 'Budget Road': 1, 'Luxury Resort': 1 },
-    description: 'Warm 2400K tungsten shade cutting through dusk rain.',
+    description: 'Classic nightstand with warm brass oil lamp cutting through dusk rain.',
     color: '#c8a46b',
   },
   crt_tv: {
@@ -716,7 +718,9 @@ export const DYNAMIC_EVENTS: Record<EventId, EventDef> = {
     title: 'Midnight Power Outage',
     description: 'Rain tripped the east-wall breaker box. Restore power before guests leave bad reviews.',
     locationLabel: 'East Wall Breaker Box',
-    pos: [22.8, 0, -5.0],
+    pos: [22.6, 0, -5.0],
+    warpPos: [21.3, 0, -2.1],
+    warpYaw: Math.PI * 0.75,
     rewardCash: 90,
     rewardRep: 12,
     penaltyNote: 'Rooms stay dim until reset.',
@@ -727,7 +731,9 @@ export const DYNAMIC_EVENTS: Record<EventId, EventDef> = {
     title: 'Courtyard Trash Critter',
     description: 'A desert raccoon tore into the courtyard bin near the neon totem.',
     locationLabel: 'Courtyard Bins',
-    pos: [-8.5, 0, 12.2],
+    pos: [-7.6, 0, 12.1],
+    warpPos: [-7.6, 0, 14.0],
+    warpYaw: Math.PI,
     rewardCash: 40,
     rewardRep: 8,
     penaltyNote: 'Spooks arriving travelers.',
@@ -739,6 +745,8 @@ export const DYNAMIC_EVENTS: Record<EventId, EventDef> = {
     description: 'Someone left a brass-latched briefcase outside Room 03 containing Route 66 deeds and cash.',
     locationLabel: 'Outside Room 03',
     pos: [4.5, 0, -3.1],
+    warpPos: [4.5, 0, -1.6],
+    warpYaw: Math.PI,
     rewardCash: 320,
     rewardRep: 10,
     penaltyNote: 'Unclaimed property.',
@@ -750,6 +758,8 @@ export const DYNAMIC_EVENTS: Record<EventId, EventDef> = {
     description: 'Heavy rain closed Mile Marker 48! Stranded travelers are offering surge rates.',
     locationLabel: 'Reception Counter',
     pos: [-13.0, 0, -4.0],
+    warpPos: [-13.0, 0, -1.8],
+    warpYaw: Math.PI,
     rewardCash: 260,
     rewardRep: 15,
     penaltyNote: 'High room demand right now.',
@@ -796,10 +806,10 @@ export const INTRO_SHOTS: IntroShot[] = [
     id: 3,
     start: 20,
     end: 30,
-    camStart: [-2.0, 2.0, 9.5],
-    camEnd: [-13.0, 2.25, 1.2],
-    lookStart: [-13.0, 1.8, -6.5],
-    lookEnd: [-13.0, 1.5, -7.2],
+    camStart: [-20.5, 2.3, -7.8],
+    camEnd: [-13.0, 2.3, 3.8],
+    lookStart: [-16.2, 0.5, -10.8],
+    lookEnd: [-13.0, 1.4, -4.2],
     speaker: 'NOTE PINNED TO THE BASEMENT HATCH',
     subtitle: '"Don’t trust everyone who asks for Room 4. Keep the sign lit, talk to Big Earl—and check under the floorboards when you’re ready."',
   },
@@ -891,4 +901,71 @@ export function evaluateRoom(room: RoomState): Pick<RoomState, 'archetype' | 'ro
   const nightlyRate = Math.round(50 + roomStars * 38 + archBonus[archetype]);
 
   return { archetype, roomStars, cleanliness, nightlyRate };
+}
+
+export function isRoomReadyForGuest(room: RoomState): boolean {
+  return room.cleanliness >= 100 && room.furniture.some((f) => FURNITURE_CATALOG[f.id].category === 'bed');
+}
+
+const SMART_SLOTS: Record<FurnitureId, Array<[number, number, number]>> = {
+  budget_bed: [[0, -1.35, 0]],
+  bunk_bed: [[0, -1.35, 0]],
+  luxury_bed: [[0, -1.35, 0]],
+  vintage_lamp: [
+    [-1.45, -1.95, 0],
+    [1.45, -1.95, 0],
+  ],
+  woven_rug: [[0, 0.35, 0]],
+  crt_tv: [
+    [0, 1.85, Math.PI],
+    [-1.55, 1.55, Math.PI * 0.75],
+  ],
+  armchair: [
+    [1.45, 0.85, -Math.PI * 0.75],
+    [-1.45, 0.85, Math.PI * 0.75],
+  ],
+  minibar: [
+    [-1.55, 0.15, Math.PI * 0.5],
+    [1.55, 0.15, -Math.PI * 0.5],
+  ],
+  privacy_curtains: [
+    [1.15, -2.52, 0],
+    [-1.15, -2.52, 0],
+  ],
+  neon_wall_art: [
+    [-2.18, -0.35, Math.PI * 0.5],
+    [2.18, -0.35, -Math.PI * 0.5],
+  ],
+};
+
+/**
+ * Returns the first clean, non-overlapping metric slot inside a 4.8m x 6.4m motel room,
+ * enforcing at most 1 bed and 1 rug per room so items never stack or Z-fight.
+ */
+export function getSmartFurnitureSlot(
+  furnId: FurnitureId,
+  existing: PlacedFurniture[]
+): { x: number; z: number; rot: number } | null {
+  const def = FURNITURE_CATALOG[furnId];
+  if (def.category === 'bed' && existing.some((e) => FURNITURE_CATALOG[e.id].category === 'bed')) {
+    return null;
+  }
+  if (furnId === 'woven_rug' && existing.some((e) => e.id === 'woven_rug')) {
+    return null;
+  }
+
+  const candidates = SMART_SLOTS[furnId] ?? [[0, 0, 0]];
+  for (const [x, z, rot] of candidates) {
+    const blocked = existing.some((e) => {
+      if (furnId === 'woven_rug' || e.id === 'woven_rug') return false;
+      if (def.category === 'lighting' && FURNITURE_CATALOG[e.id].category === 'lighting' && furnId === 'neon_wall_art') {
+        return Math.hypot(e.x - x, e.z - z) < 0.75;
+      }
+      return Math.hypot(e.x - x, e.z - z) < 0.75;
+    });
+    if (!blocked) {
+      return { x, z, rot };
+    }
+  }
+  return null;
 }

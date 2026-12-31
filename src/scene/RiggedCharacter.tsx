@@ -30,6 +30,33 @@ const CHARACTER_OUTFIT: Record<HumanId, { outfit: OutfitChoice; topTint?: string
   james_formal: { outfit: 'shirt', topTint: '#242933', pantsTint: '#1a1d24' },
 };
 
+const _vtx = new THREE.Vector3();
+
+function computeVisibleMinMaxY(root: THREE.Object3D): { minY: number; height: number } {
+  root.updateMatrixWorld(true);
+  let minY = Infinity;
+  let maxY = -Infinity;
+  root.traverse((obj) => {
+    if (!obj.visible || !(obj as THREE.Mesh).isMesh) return;
+    const mesh = obj as THREE.Mesh;
+    const pos = mesh.geometry?.attributes?.position;
+    if (!pos) return;
+    mesh.updateWorldMatrix(true, false);
+    const mw = mesh.matrixWorld;
+    // Sample vertices (stride 1 for small, up to 4 for dense meshes) for fast exact grounding
+    const step = pos.count > 4000 ? 4 : 1;
+    for (let i = 0; i < pos.count; i += step) {
+      _vtx.fromBufferAttribute(pos, i).applyMatrix4(mw);
+      if (_vtx.y < minY) minY = _vtx.y;
+      if (_vtx.y > maxY) maxY = _vtx.y;
+    }
+  });
+  if (!Number.isFinite(minY) || !Number.isFinite(maxY)) {
+    return { minY: 0, height: 1.75 };
+  }
+  return { minY, height: Math.max(0.25, maxY - minY) };
+}
+
 function applyCleanOutfit(root: THREE.Object3D, human: HumanId) {
   const cfg = CHARACTER_OUTFIT[human];
   const seenBody = new Set<string>();
@@ -66,7 +93,6 @@ function applyCleanOutfit(root: THREE.Object3D, human: HumanId) {
         return;
       }
       if (isBody) {
-        // Original outfit is the FIRST body mesh; subsequent _body copies belong to swapped shirts/tees
         const keep = !seenBody.has(matName);
         seenBody.add(matName);
         mesh.visible = keep;
@@ -82,7 +108,6 @@ function applyCleanOutfit(root: THREE.Object3D, human: HumanId) {
       } else if (isTee) {
         mesh.visible = cfg.outfit === 'tee';
       } else if (isBody) {
-        // Hide original body coat/jacket to prevent Z-fighting against shirt/tee/trousers!
         mesh.visible = false;
         return;
       } else if (isShoes) {
@@ -115,17 +140,15 @@ function applyCleanOutfit(root: THREE.Object3D, human: HumanId) {
 
 function normalizeRocketbox(root: THREE.Object3D, human: HumanId, targetHeight: number) {
   applyCleanOutfit(root, human);
-  root.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(root);
-  const size = new THREE.Vector3();
-  box.getSize(size);
-  const raw = size.y > 0.25 && size.y < 10 ? targetHeight / size.y : 1.0;
+  // First measure visible mesh bounds (excludes hidden outfit layers that skew Box3!)
+  const m0 = computeVisibleMinMaxY(root);
+  const raw = m0.height > 0.25 && m0.height < 10 ? targetHeight / m0.height : 1.0;
   const s = Math.max(0.55, Math.min(1.45, raw));
   root.scale.setScalar(s);
-  root.updateMatrixWorld(true);
-  const b2 = new THREE.Box3().setFromObject(root);
-  if (Number.isFinite(b2.min.y) && Math.abs(b2.min.y) < 4) {
-    root.position.y = -b2.min.y;
+  const m1 = computeVisibleMinMaxY(root);
+  // Lift soles cleanly onto y = 0.015 so shoes never sink/Z-fight into concrete sidewalks!
+  if (Number.isFinite(m1.minY) && Math.abs(m1.minY) < 4) {
+    root.position.y = -m1.minY + 0.015;
   }
   root.traverse((obj) => {
     if ((obj as THREE.Mesh).isMesh) {
@@ -136,9 +159,17 @@ function normalizeRocketbox(root: THREE.Object3D, human: HumanId, targetHeight: 
   });
 }
 
+interface CachedBones {
+  spine: THREE.Bone | null;
+  spine1: THREE.Bone | null;
+  neck: THREE.Bone | null;
+  head: THREE.Bone | null;
+}
+
 /**
  * Photorealistic Microsoft Rocketbox Human (MIT License) with native motion-captured
- * Idle, Walk, Wave, and Talk animations + smooth 0.22s crossfading & zero foot-sliding.
+ * Idle, Walk, Wave, and Talk animations + Real-Life procedural breathing, sprint lean,
+ * turn banking, living head-look, smooth 0.22s crossfading & exact ground contact.
  */
 export const RiggedCharacter: React.FC<{
   human: HumanId;
@@ -148,6 +179,8 @@ export const RiggedCharacter: React.FC<{
   getSpeed?: () => number;
   getSprinting?: () => boolean;
   getAction?: () => HumanAction;
+  getTurnRate?: () => number;
+  getLookYawOffset?: () => number;
   phaseOffset?: number;
 }> = ({
   human,
@@ -157,15 +190,32 @@ export const RiggedCharacter: React.FC<{
   getSpeed,
   getSprinting,
   getAction,
+  getTurnRate,
+  getLookYawOffset,
   phaseOffset = 0,
 }) => {
   const { scene, animations } = useGLTF(`/models/humans/${human}.glb`, '/draco/');
   const shadowTex = useMemo(() => getContactShadowTexture(), []);
   const curActionRef = useRef<HumanAction>('Idle');
+  const lifeTimeRef = useRef(phaseOffset * 1.7);
+  const smoothLookRef = useRef(0);
+  const smoothBankRef = useRef(0);
+  const smoothLeanRef = useRef(0);
 
-  const { cloned, mixer, actions } = useMemo(() => {
+  const { cloned, mixer, actions, bones } = useMemo(() => {
     const c = SkeletonUtils.clone(scene);
     normalizeRocketbox(c, human, targetHeight);
+
+    const boneRefs: CachedBones = { spine: null, spine1: null, neck: null, head: null };
+    c.traverse((obj) => {
+      if ((obj as THREE.Bone).isBone) {
+        const n = obj.name.toLowerCase();
+        if (!boneRefs.spine && n.endsWith(':spine')) boneRefs.spine = obj as THREE.Bone;
+        else if (!boneRefs.spine1 && (n.endsWith(':spine1') || n.endsWith(':spine2'))) boneRefs.spine1 = obj as THREE.Bone;
+        else if (!boneRefs.neck && n.endsWith(':neck')) boneRefs.neck = obj as THREE.Bone;
+        else if (!boneRefs.head && n.endsWith(':head')) boneRefs.head = obj as THREE.Bone;
+      }
+    });
 
     const m = new THREE.AnimationMixer(c);
     const map: Partial<Record<HumanAction, THREE.AnimationAction>> = {};
@@ -182,7 +232,7 @@ export const RiggedCharacter: React.FC<{
       m.update(0.05 + (phaseOffset % 1.0) * 0.65);
     }
 
-    return { cloned: c, mixer: m, actions: map };
+    return { cloned: c, mixer: m, actions: map, bones: boneRefs };
   }, [scene, animations, human, targetHeight, phaseOffset]);
 
   useEffect(() => {
@@ -193,6 +243,7 @@ export const RiggedCharacter: React.FC<{
 
   useFrame((_, rawDt) => {
     const dt = Math.min(0.05, rawDt);
+    lifeTimeRef.current += dt;
     const speed = getSpeed ? getSpeed() : 0;
     const sprinting = getSprinting ? getSprinting() : false;
 
@@ -212,7 +263,6 @@ export const RiggedCharacter: React.FC<{
     const active = actions[curActionRef.current];
     if (active) {
       if (curActionRef.current === 'Walk') {
-        // Velocity-matched playback (natural brisk jog feel when sprinting, zero ice-skating!)
         active.timeScale = sprinting
           ? Math.max(1.25, Math.min(1.85, speed / 3.6))
           : Math.max(0.65, Math.min(1.35, speed / 1.55));
@@ -222,11 +272,38 @@ export const RiggedCharacter: React.FC<{
     }
 
     mixer.update(dt);
+
+    // Real-Life Procedural Human Life Layer (additive post-mixer bone nuances)
+    const t = lifeTimeRef.current;
+    const targetLean = speed > 0.25 ? (sprinting ? 0.11 : 0.04) * Math.min(1, speed / 3.4) : 0;
+    const rawTurn = getTurnRate ? getTurnRate() : 0;
+    const targetBank = speed > 0.35 ? Math.max(-0.11, Math.min(0.11, rawTurn * 0.075)) : 0;
+    const rawLook = getLookYawOffset ? getLookYawOffset() : 0;
+    const targetLook = Math.max(-0.42, Math.min(0.42, rawLook));
+
+    smoothLeanRef.current += (targetLean - smoothLeanRef.current) * Math.min(1, dt * 8);
+    smoothBankRef.current += (targetBank - smoothBankRef.current) * Math.min(1, dt * 9);
+    smoothLookRef.current += (targetLook - smoothLookRef.current) * Math.min(1, dt * 6);
+
+    if (bones.spine) {
+      bones.spine.rotation.x += smoothLeanRef.current;
+      bones.spine.rotation.z += smoothBankRef.current;
+    }
+    if (bones.spine1) {
+      // Gentle living breathing rhythm
+      bones.spine1.rotation.x += Math.sin(t * 2.1) * 0.018;
+    }
+    if (bones.neck) {
+      bones.neck.rotation.y += smoothLookRef.current * 0.4;
+    }
+    if (bones.head) {
+      bones.head.rotation.y += smoothLookRef.current * 0.6;
+    }
   });
 
   return (
     <group position={position} rotation={[0, rotationY, 0]}>
-      <mesh position={[0, 0.015, 0]} rotation={[-Math.PI / 2, 0, 0]}>
+      <mesh position={[0, 0.018, 0]} rotation={[-Math.PI / 2, 0, 0]}>
         <planeGeometry args={[0.92, 0.78]} />
         <meshBasicMaterial map={shadowTex} transparent depthWrite={false} opacity={0.82} />
       </mesh>

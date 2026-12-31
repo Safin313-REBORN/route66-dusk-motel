@@ -12,7 +12,9 @@ import {
   FloorStyleId,
   FURNITURE_CATALOG,
   FurnitureId,
+  getSmartFurnitureSlot,
   GUESTS,
+  isRoomReadyForGuest,
   RoomState,
   SYNERGY_UPGRADES,
   SynergyId,
@@ -22,6 +24,9 @@ import {
   WallStyleId,
 } from '../data/motelData';
 import { audioEngine } from '../core/AudioEngine';
+import { resetPlayerToCourtyard, triggerActionPulse } from '../core/InputState';
+
+const SAVE_KEY = 'r66_dusk_motel_save_v2';
 
 export interface NotificationItem {
   id: string;
@@ -36,6 +41,16 @@ export interface GuestRuntime {
   status: GuestStatus;
   roomId: number | null;
   talked: boolean;
+  dialogueCompleted: boolean;
+  lastChoiceTag?: string;
+}
+
+export interface GuestReview {
+  id: string;
+  author: string;
+  stars: number;
+  text: string;
+  day: number;
 }
 
 export interface GameSettings {
@@ -54,8 +69,8 @@ export interface GameState {
   heat: number;
   dayCount: number;
   timePhase: TimePhase;
-  timeOfDay: number; // 0.25 day, 0.55 dusk, 0.88 night
-  synergy: number; // 0..100
+  timeOfDay: number;
+  synergy: number;
   activeTool: ToolId;
   selectedWallStyle: WallStyleId;
   selectedFloorStyle: FloorStyleId;
@@ -67,12 +82,15 @@ export interface GameState {
   synergyUpgrades: Record<SynergyId, boolean>;
   guests: GuestRuntime[];
   cluesFound: string[];
+  reviews: GuestReview[];
   activeDialogue: DialogueDef | null;
   dialogueResponse: string | null;
   activeEvent: EventId | null;
   notifications: NotificationItem[];
   objectiveText: string;
   cameraMode: 'thirdperson' | 'firstperson';
+  flashlightOn: boolean;
+  minimapOpen: boolean;
   tabletOpen: boolean;
   tabletTab: 'rooms' | 'expansions' | 'synergy' | 'ledger';
   pauseOpen: boolean;
@@ -81,6 +99,7 @@ export interface GameState {
 
   // Actions
   startNewGame: (skipIntro?: boolean) => void;
+  continueSavedGame: () => boolean;
   setIntroTime: (t: number) => void;
   skipIntro: () => void;
   finishIntro: () => void;
@@ -94,9 +113,10 @@ export interface GameState {
   inspectRoomClue: (roomId: number) => void;
   applyRoomSurface: (roomId: number, type: 'wall' | 'floor', styleId: WallStyleId | FloorStyleId) => void;
   buyFurniture: (furnId: FurnitureId) => boolean;
-  placeFurniture: (roomId: number, furnId: FurnitureId, x: number, z: number, rot?: number) => boolean;
+  placeFurniture: (roomId: number, furnId: FurnitureId, x?: number, z?: number, rot?: number) => boolean;
   unlockExpansion: (id: ExpansionId) => boolean;
   unlockSynergy: (id: SynergyId) => boolean;
+  payDebt: (amount?: number) => boolean;
   checkInGuest: (guestId: string, roomId: number) => boolean;
   openDialogue: (dialogueId: string) => void;
   chooseDialogueOption: (optionIdx: number) => void;
@@ -107,6 +127,8 @@ export interface GameState {
   toggleTablet: (open?: boolean, tab?: 'rooms' | 'expansions' | 'synergy' | 'ledger') => void;
   togglePause: (open?: boolean) => void;
   toggleCameraMode: () => void;
+  toggleFlashlight: () => void;
+  toggleMinimap: () => void;
   updateSettings: (patch: Partial<GameSettings>) => void;
   continueSandbox: () => void;
   pushNote: (text: string, tone?: NotificationItem['tone']) => void;
@@ -134,17 +156,70 @@ function makeInitialGuests(): GuestRuntime[] {
     status: 'waiting',
     roomId: null,
     talked: false,
+    dialogueCompleted: false,
   }));
 }
 
-function computeMotelStars(rooms: RoomState[], expansions: Record<ExpansionId, boolean>, synergy: number): number {
+function makeInitialReviews(): GuestReview[] {
+  return [
+    {
+      id: 'rev_init_1',
+      author: 'Highway Hank',
+      stars: 2,
+      text: 'Roof leaks and neon flickers, but the dusk rain view off Route 66 still has soul.',
+      day: 1,
+    },
+  ];
+}
+
+function computeMotelStars(
+  rooms: RoomState[],
+  expansions: Record<ExpansionId, boolean>,
+  synergy: number,
+  reputation = 35
+): number {
   const avgRoom = rooms.reduce((sum, r) => sum + r.roomStars, 0) / rooms.length;
   let expBonus = 0;
   for (const exp of EXPANSIONS) {
     if (expansions[exp.id]) expBonus += exp.starBonus;
   }
   const synBonus = (synergy / 100) * 0.75;
-  return Math.min(5, Math.max(1.0, Number((0.6 + avgRoom * 0.75 + expBonus + synBonus).toFixed(1))));
+  const repBonus = ((reputation - 35) / 100) * 0.45;
+  return Math.min(5, Math.max(1.0, Number((0.6 + avgRoom * 0.75 + expBonus + synBonus + repBonus).toFixed(1))));
+}
+
+export function computeObjectiveText(state: {
+  rooms: RoomState[];
+  expansions: Record<ExpansionId, boolean>;
+  guests: GuestRuntime[];
+  cluesFound: string[];
+  debt: number;
+  stars: number;
+}): string {
+  if (state.expansions.locked_basement) {
+    if (state.debt > 0) {
+      return `Pay off remaining $${state.debt.toLocaleString()} debt or reach 5.0★ Rating in Sandbox Mode`;
+    }
+    return `Sandbox Mode: Restore all 6 rooms & reach 5.0★ Route 66 Rating (${state.stars.toFixed(1)}★)`;
+  }
+
+  const r1 = state.rooms[0];
+  if (r1 && r1.cleanliness < 100) {
+    return `Clean Room 01 debris (${r1.cleanliness}%) [Tool 2 / E]`;
+  }
+  if (r1 && !r1.furniture.some((f) => FURNITURE_CATALOG[f.id].category === 'bed')) {
+    return 'Place a bed in Room 01 [Tool 4] to welcome your first guest';
+  }
+  if (!state.guests.some((g) => g.status === 'checked_in' || g.roomId !== null)) {
+    return 'Check in a waiting guest via Tablet [Tab] or talk in the courtyard';
+  }
+  if (!state.cluesFound.includes('room4_floorboard')) {
+    return "Investigate Room 04 floorboards [E] for Uncle Hal's secret note";
+  }
+  if (state.cluesFound.length < 2) {
+    return `Talk to Big Earl, Elena, or Agent Mercer for the 2nd Basement clue (${Math.min(2, state.cluesFound.length)}/2)`;
+  }
+  return "2 Clues ready! Unlock Uncle's Locked Basement ($600) in Tablet → Expansions";
 }
 
 function buildFreshCore() {
@@ -161,10 +236,13 @@ function buildFreshCore() {
     fuel_discount: false,
     diner_coffee_bar: false,
   };
+  const guests = makeInitialGuests();
+  const cluesFound: string[] = [];
+  const stars = computeMotelStars(rooms, expansions, 18, 35);
   return {
     cash: 650,
     debt: 4200,
-    stars: computeMotelStars(rooms, expansions, 18),
+    stars,
     reputation: 35,
     heat: 10,
     dayCount: 1,
@@ -180,19 +258,63 @@ function buildFreshCore() {
     rooms,
     expansions,
     synergyUpgrades,
-    guests: makeInitialGuests(),
-    cluesFound: [] as string[],
+    guests,
+    cluesFound,
+    reviews: makeInitialReviews(),
     activeDialogue: null as DialogueDef | null,
     dialogueResponse: null as string | null,
     activeEvent: null as EventId | null,
     notifications: [] as NotificationItem[],
-    objectiveText: 'Enter Room 01 and clean all debris [Tool 2 / E]',
+    objectiveText: computeObjectiveText({ rooms, expansions, guests, cluesFound, debt: 4200, stars }),
     cameraMode: 'thirdperson' as const,
+    flashlightOn: false,
+    minimapOpen: true,
     tabletOpen: false,
     tabletTab: 'rooms' as const,
     pauseOpen: false,
     endingReason: null as string | null,
   };
+}
+
+function saveGameSnapshot(s: GameState) {
+  try {
+    const payload = {
+      cash: s.cash,
+      debt: s.debt,
+      stars: s.stars,
+      reputation: s.reputation,
+      heat: s.heat,
+      dayCount: s.dayCount,
+      timePhase: s.timePhase,
+      timeOfDay: s.timeOfDay,
+      synergy: s.synergy,
+      inventory: s.inventory,
+      rooms: s.rooms,
+      expansions: s.expansions,
+      synergyUpgrades: s.synergyUpgrades,
+      guests: s.guests,
+      cluesFound: s.cluesFound,
+      reviews: s.reviews,
+      activeEvent: s.activeEvent,
+      settings: s.settings,
+      savedAt: Date.now(),
+    };
+    window.localStorage.setItem(SAVE_KEY, JSON.stringify(payload));
+  } catch {
+    // ignore quota / storage privacy errors
+  }
+}
+
+export function hasSavedGame(): boolean {
+  try {
+    return Boolean(window.localStorage.getItem(SAVE_KEY));
+  } catch {
+    return false;
+  }
+}
+
+function addUniqueClue(list: string[], clue: string): string[] {
+  return list.includes(clue) ? list : [...list, clue];
 }
 
 let noteCounter = 0;
@@ -221,19 +343,66 @@ export const useGameStore = create<GameState>((set, get) => ({
 
   recalcStars: () => {
     const s = get();
-    set({ stars: computeMotelStars(s.rooms, s.expansions, s.synergy) });
+    set({ stars: computeMotelStars(s.rooms, s.expansions, s.synergy, s.reputation) });
   },
 
   startNewGame: (skipIntro = false) => {
     audioEngine.unlock();
     audioEngine.playClick();
+    resetPlayerToCourtyard();
     set({
       ...buildFreshCore(),
       screen: skipIntro ? 'playing' : 'intro',
       introTime: 0,
     });
     if (skipIntro) {
-      get().pushNote('Welcome to Sunset Motel. Talk to Big Earl or renovate Room 01.', 'story');
+      get().pushNote('Welcome to Sunset Motel. Clean Room 01 or greet Big Earl in the courtyard.', 'story');
+    }
+  },
+
+  continueSavedGame: () => {
+    try {
+      const raw = window.localStorage.getItem(SAVE_KEY);
+      if (!raw) return false;
+      const data = JSON.parse(raw);
+      audioEngine.unlock();
+      audioEngine.playClick();
+      resetPlayerToCourtyard();
+      const rooms: RoomState[] = data.rooms ?? createInitialRooms();
+      const expansions = data.expansions ?? buildFreshCore().expansions;
+      const guests: GuestRuntime[] = data.guests ?? makeInitialGuests();
+      const cluesFound: string[] = Array.isArray(data.cluesFound) ? data.cluesFound : [];
+      const debt = typeof data.debt === 'number' ? data.debt : 4200;
+      const reputation = typeof data.reputation === 'number' ? data.reputation : 35;
+      const synergy = typeof data.synergy === 'number' ? data.synergy : 18;
+      const stars = computeMotelStars(rooms, expansions, synergy, reputation);
+      set({
+        ...buildFreshCore(),
+        cash: typeof data.cash === 'number' ? data.cash : 650,
+        debt,
+        stars,
+        reputation,
+        heat: typeof data.heat === 'number' ? data.heat : 10,
+        dayCount: typeof data.dayCount === 'number' ? data.dayCount : 1,
+        timePhase: data.timePhase ?? 'DUSK',
+        timeOfDay: typeof data.timeOfDay === 'number' ? data.timeOfDay : 0.56,
+        synergy,
+        inventory: data.inventory ?? makeInitialInventory(),
+        rooms,
+        expansions,
+        synergyUpgrades: data.synergyUpgrades ?? buildFreshCore().synergyUpgrades,
+        guests,
+        cluesFound,
+        reviews: Array.isArray(data.reviews) ? data.reviews : makeInitialReviews(),
+        activeEvent: data.activeEvent ?? null,
+        settings: data.settings ?? get().settings,
+        objectiveText: computeObjectiveText({ rooms, expansions, guests, cluesFound, debt, stars }),
+        screen: 'playing',
+      });
+      get().pushNote(`Loaded Day ${data.dayCount ?? 1} save. Welcome back to Sunset Motel!`, 'story');
+      return true;
+    } catch {
+      return false;
     }
   },
 
@@ -242,12 +411,14 @@ export const useGameStore = create<GameState>((set, get) => ({
   skipIntro: () => {
     audioEngine.unlock();
     audioEngine.playClick();
-    set({ screen: 'playing', introTime: 30 });
-    get().pushNote('Entered Sunset Motel Courtyard. [WASD] Move · [Tab] Tablet · [E] Interact', 'story');
+    resetPlayerToCourtyard();
+    set({ screen: 'playing', introTime: 30, pauseOpen: false });
+    get().pushNote('Entered Sunset Motel Courtyard. [WASD] Move · [F] Light · [M] Map · [Tab] Tablet', 'story');
   },
 
   finishIntro: () => {
-    set({ screen: 'playing', introTime: 30 });
+    resetPlayerToCourtyard();
+    set({ screen: 'playing', introTime: 30, pauseOpen: false });
     get().pushNote('Your uncle’s note: "Don’t trust everyone who asks for Room 4."', 'story');
   },
 
@@ -272,25 +443,30 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (!task || task.done) return;
 
     audioEngine.playClean();
+    triggerActionPulse('clean', 0.55);
     const nextRooms = s.rooms.map((r) => {
       if (r.id !== roomId) return r;
       const tasks = r.tasks.map((t) => (t.id === taskId ? { ...t, done: true } : t));
       const updated = { ...r, tasks };
       return { ...updated, ...evaluateRoom(updated) };
     });
-    const rAfter = nextRooms.find((r) => r.id === roomId)!;
-    const cleanedReward = 20;
-    const obj =
-      rAfter.cleanliness === 100 && rAfter.furniture.length === 0
-        ? `Paint Room 0${roomId} [Tool 3] & place a bed [Tool 4]`
-        : s.objectiveText;
+    const nextStars = computeMotelStars(nextRooms, s.expansions, s.synergy, s.reputation);
+    const nextObj = computeObjectiveText({
+      rooms: nextRooms,
+      expansions: s.expansions,
+      guests: s.guests,
+      cluesFound: s.cluesFound,
+      debt: s.debt,
+      stars: nextStars,
+    });
     set({
       rooms: nextRooms,
-      cash: s.cash + cleanedReward,
-      stars: computeMotelStars(nextRooms, s.expansions, s.synergy),
-      objectiveText: obj,
+      cash: s.cash + 20,
+      stars: nextStars,
+      objectiveText: nextObj,
     });
-    get().pushNote(`Cleaned ${task.label} (+$${cleanedReward})`, 'cash');
+    saveGameSnapshot(get());
+    get().pushNote(`Cleaned ${task.label} (+$20)`, 'cash');
   },
 
   fixRoomPower: (roomId) => {
@@ -301,10 +477,21 @@ export const useGameStore = create<GameState>((set, get) => ({
       return { ...updated, ...evaluateRoom(updated) };
     });
     audioEngine.playClean();
+    triggerActionPulse('clean', 0.6);
+    const nextStars = computeMotelStars(nextRooms, s.expansions, s.synergy, s.reputation);
     set({
       rooms: nextRooms,
-      stars: computeMotelStars(nextRooms, s.expansions, s.synergy),
+      stars: nextStars,
+      objectiveText: computeObjectiveText({
+        rooms: nextRooms,
+        expansions: s.expansions,
+        guests: s.guests,
+        cluesFound: s.cluesFound,
+        debt: s.debt,
+        stars: nextStars,
+      }),
     });
+    saveGameSnapshot(get());
     get().pushNote(`Room 0${roomId} wiring restored!`, 'info');
   },
 
@@ -312,17 +499,26 @@ export const useGameStore = create<GameState>((set, get) => ({
     const s = get();
     if (roomId === 4 && !s.cluesFound.includes('room4_floorboard')) {
       const nextRooms = s.rooms.map((r) => (r.id === 4 ? { ...r, clueInspected: true } : r));
-      const nextClues = [...s.cluesFound, 'room4_floorboard'];
+      const nextClues = addUniqueClue(s.cluesFound, 'room4_floorboard');
+      const nextRep = Math.min(100, s.reputation + 10);
+      const nextStars = computeMotelStars(nextRooms, s.expansions, s.synergy, nextRep);
       audioEngine.playCash();
+      triggerActionPulse('clean', 0.65);
       set({
         rooms: nextRooms,
         cluesFound: nextClues,
-        reputation: s.reputation + 10,
-        objectiveText:
-          nextClues.length >= 2
-            ? "You have 2 clues! Unlock Uncle's Basement in Tablet → Expansions"
-            : 'Talk to Agent Mercer or Elena Vance to find the 2nd Basement clue',
+        reputation: nextRep,
+        stars: nextStars,
+        objectiveText: computeObjectiveText({
+          rooms: nextRooms,
+          expansions: s.expansions,
+          guests: s.guests,
+          cluesFound: nextClues,
+          debt: s.debt,
+          stars: nextStars,
+        }),
       });
+      saveGameSnapshot(get());
       get().pushNote("Found Uncle Hal's brass floorboard note in Room 04! (Clue unlocked)", 'story');
     }
   },
@@ -344,11 +540,22 @@ export const useGameStore = create<GameState>((set, get) => ({
         return { ...updated, ...evaluateRoom(updated) };
       });
       audioEngine.playPlace();
+      triggerActionPulse('place', 0.5);
+      const nextStars = computeMotelStars(nextRooms, s.expansions, s.synergy, s.reputation);
       set({
         cash: s.cash - def.cost,
         rooms: nextRooms,
-        stars: computeMotelStars(nextRooms, s.expansions, s.synergy),
+        stars: nextStars,
+        objectiveText: computeObjectiveText({
+          rooms: nextRooms,
+          expansions: s.expansions,
+          guests: s.guests,
+          cluesFound: s.cluesFound,
+          debt: s.debt,
+          stars: nextStars,
+        }),
       });
+      saveGameSnapshot(get());
       get().pushNote(`Room 0${roomId} walls → ${def.name} (-$${def.cost})`, 'info');
     } else {
       const def = FLOOR_STYLES[styleId as FloorStyleId];
@@ -363,11 +570,22 @@ export const useGameStore = create<GameState>((set, get) => ({
         return { ...updated, ...evaluateRoom(updated) };
       });
       audioEngine.playPlace();
+      triggerActionPulse('place', 0.5);
+      const nextStars = computeMotelStars(nextRooms, s.expansions, s.synergy, s.reputation);
       set({
         cash: s.cash - def.cost,
         rooms: nextRooms,
-        stars: computeMotelStars(nextRooms, s.expansions, s.synergy),
+        stars: nextStars,
+        objectiveText: computeObjectiveText({
+          rooms: nextRooms,
+          expansions: s.expansions,
+          guests: s.guests,
+          cluesFound: s.cluesFound,
+          debt: s.debt,
+          stars: nextStars,
+        }),
       });
+      saveGameSnapshot(get());
       get().pushNote(`Room 0${roomId} floor → ${def.name} (-$${def.cost})`, 'info');
     }
   },
@@ -385,13 +603,24 @@ export const useGameStore = create<GameState>((set, get) => ({
       selectedFurnitureId: furnId,
       inventory: { ...s.inventory, [furnId]: (s.inventory[furnId] ?? 0) + 1 },
     });
-    get().pushNote(`Bought ${def.name}. Switch to Tool [4] to place!`, 'cash');
+    saveGameSnapshot(get());
+    get().pushNote(`Bought ${def.name}. Switch to Tool [4] inside a room to place!`, 'cash');
     return true;
   },
 
-  placeFurniture: (roomId, furnId, x, z, rot) => {
+  placeFurniture: (roomId, furnId, _x, _z, rot) => {
     const s = get();
+    const room = s.rooms.find((r) => r.id === roomId);
+    if (!room) return false;
     const def = FURNITURE_CATALOG[furnId];
+
+    // QA-005: Always assign a clean, non-overlapping smart slot (max 1 bed & 1 rug per room)
+    const slot = getSmartFurnitureSlot(furnId, room.furniture);
+    if (!slot) {
+      get().pushNote(`No free slot for another ${def.name} in Room 0${roomId}.`, 'warn');
+      return false;
+    }
+
     const owned = s.inventory[furnId] ?? 0;
     let cashDelta = 0;
     let nextInv = s.inventory;
@@ -408,26 +637,32 @@ export const useGameStore = create<GameState>((set, get) => ({
     const uid = `f_${Date.now()}_${Math.floor(Math.random() * 999)}`;
     const nextRooms = s.rooms.map((r) => {
       if (r.id !== roomId) return r;
-      const clampedX = Math.max(-1.65, Math.min(1.65, x));
-      const clampedZ = Math.max(-2.35, Math.min(1.85, z));
-      const furniture = [...r.furniture, { uid, id: furnId, x: clampedX, z: clampedZ, rot: rot ?? s.furnitureRotation }];
+      const furniture = [
+        ...r.furniture,
+        { uid, id: furnId, x: slot.x, z: slot.z, rot: rot !== undefined ? rot : slot.rot },
+      ];
       const updated = { ...r, furniture };
       return { ...updated, ...evaluateRoom(updated) };
     });
     const rAfter = nextRooms.find((r) => r.id === roomId)!;
     audioEngine.playPlace();
+    triggerActionPulse('place', 0.5);
+    const nextStars = computeMotelStars(nextRooms, s.expansions, s.synergy, s.reputation);
     set({
       cash: s.cash + cashDelta,
       inventory: nextInv,
       rooms: nextRooms,
-      stars: computeMotelStars(nextRooms, s.expansions, s.synergy),
-      objectiveText:
-        rAfter.cleanliness === 100 && rAfter.roomStars >= 2.0
-          ? 'Room ready! Check in Big Earl via Tablet [Tab] or Reception [E]'
-          : rAfter.cleanliness < 100
-            ? `Finish cleaning Room 0${roomId} (${rAfter.cleanliness}%) [Tool 2 / E]`
-            : s.objectiveText,
+      stars: nextStars,
+      objectiveText: computeObjectiveText({
+        rooms: nextRooms,
+        expansions: s.expansions,
+        guests: s.guests,
+        cluesFound: s.cluesFound,
+        debt: s.debt,
+        stars: nextStars,
+      }),
     });
+    saveGameSnapshot(get());
     get().pushNote(`Placed ${def.name} in Room 0${roomId} (${rAfter.archetype})`, 'info');
     return true;
   },
@@ -436,7 +671,18 @@ export const useGameStore = create<GameState>((set, get) => ({
     const s = get();
     if (s.expansions[id]) return false;
     const def = EXPANSIONS.find((e) => e.id === id)!;
-    if (def.requiredClues && s.cluesFound.length < def.requiredClues) {
+    if (id === 'locked_basement') {
+      const hasR4 = s.cluesFound.includes('room4_floorboard');
+      if (!hasR4 || s.cluesFound.length < 2) {
+        get().pushNote(
+          !hasR4
+            ? "Inspect Room 04's loose floorboard first!"
+            : `Need 2 mystery clues first (${s.cluesFound.length}/2)`,
+          'warn'
+        );
+        return false;
+      }
+    } else if (def.requiredClues && s.cluesFound.length < def.requiredClues) {
       get().pushNote(`Need ${def.requiredClues} mystery clues first (${s.cluesFound.length}/${def.requiredClues})`, 'warn');
       return false;
     }
@@ -445,26 +691,59 @@ export const useGameStore = create<GameState>((set, get) => ({
       return false;
     }
     const nextExp = { ...s.expansions, [id]: true };
+    const nextStars = computeMotelStars(s.rooms, nextExp, s.synergy, s.reputation);
+    const nextReviews: GuestReview[] = [
+      {
+        id: `rev_exp_${Date.now()}`,
+        author: 'Route 66 Chronicle',
+        stars: Math.min(5, Math.round(nextStars)),
+        text: `Sunset Motel just added ${def.name}! Word is spreading down Mile Marker 42.`,
+        day: s.dayCount,
+      },
+      ...s.reviews.slice(0, 5),
+    ];
     audioEngine.playCash();
-    set({
-      cash: s.cash - def.cost,
-      expansions: nextExp,
-      stars: computeMotelStars(s.rooms, nextExp, s.synergy),
-    });
     if (id === 'locked_basement') {
       const reason =
         s.heat >= 40
           ? 'The Syndicate Route Ending — You uncovered Uncle Hal’s ledgers inside the basement, exposing the Route 66 land grab while running Sunset Motel on the edge of the law.'
           : 'True Dawn Ending — Inside the cellar, Uncle Hal’s deed and witness files cleared the motel’s $4,200 debt. Sunset Motel shines bright across Route 66!';
       set({
+        cash: s.cash - def.cost,
+        expansions: nextExp,
+        stars: nextStars,
+        reviews: nextReviews,
         screen: 'ending',
         debt: 0,
         endingReason: reason,
         tabletOpen: false,
+        objectiveText: computeObjectiveText({
+          rooms: s.rooms,
+          expansions: nextExp,
+          guests: s.guests,
+          cluesFound: s.cluesFound,
+          debt: 0,
+          stars: nextStars,
+        }),
       });
     } else {
+      set({
+        cash: s.cash - def.cost,
+        expansions: nextExp,
+        stars: nextStars,
+        reviews: nextReviews,
+        objectiveText: computeObjectiveText({
+          rooms: s.rooms,
+          expansions: nextExp,
+          guests: s.guests,
+          cluesFound: s.cluesFound,
+          debt: s.debt,
+          stars: nextStars,
+        }),
+      });
       get().pushNote(`Built ${def.name}! Courtyard upgraded.`, 'cash');
     }
+    saveGameSnapshot(get());
     return true;
   },
 
@@ -478,22 +757,91 @@ export const useGameStore = create<GameState>((set, get) => ({
     }
     const nextUp = { ...s.synergyUpgrades, [id]: true };
     const nextSyn = Math.min(100, s.synergy + def.synergyBoost);
+    const nextStars = computeMotelStars(s.rooms, s.expansions, nextSyn, s.reputation);
+    const nextReviews: GuestReview[] = [
+      {
+        id: `rev_syn_${Date.now()}`,
+        author: def.partner,
+        stars: 5,
+        text: `Thrilled to partner with Sunset Motel on ${def.name}!`,
+        day: s.dayCount,
+      },
+      ...s.reviews.slice(0, 5),
+    ];
     audioEngine.playCash();
     set({
       cash: s.cash - def.cost,
       synergyUpgrades: nextUp,
       synergy: nextSyn,
-      stars: computeMotelStars(s.rooms, s.expansions, nextSyn),
+      stars: nextStars,
+      reviews: nextReviews,
     });
+    saveGameSnapshot(get());
     get().pushNote(`${def.partner} partnership active: ${def.name}!`, 'cash');
+    return true;
+  },
+
+  payDebt: (amount = 500) => {
+    const s = get();
+    if (s.debt <= 0) {
+      get().pushNote('Debt is already paid off!', 'info');
+      return false;
+    }
+    const maxPay = Math.min(amount, s.debt, s.cash);
+    if (maxPay < 100 && s.debt >= 100) {
+      get().pushNote('Need at least $100 cash to pay down Uncle Hal’s debt.', 'warn');
+      return false;
+    }
+    const paid = Math.min(amount, s.debt, s.cash);
+    const nextDebt = s.debt - paid;
+    const nextRep = Math.min(100, s.reputation + 8);
+    const nextStars = computeMotelStars(s.rooms, s.expansions, s.synergy, nextRep);
+    audioEngine.playCash();
+    set({
+      cash: s.cash - paid,
+      debt: nextDebt,
+      reputation: nextRep,
+      stars: nextStars,
+      objectiveText: computeObjectiveText({
+        rooms: s.rooms,
+        expansions: s.expansions,
+        guests: s.guests,
+        cluesFound: s.cluesFound,
+        debt: nextDebt,
+        stars: nextStars,
+      }),
+    });
+    saveGameSnapshot(get());
+    get().pushNote(
+      nextDebt === 0
+        ? `Paid final $${paid}! Uncle Hal's debt is CLEARED! (+8 Rep)`
+        : `Paid $${paid} toward debt ($${nextDebt.toLocaleString()} remaining · +8 Rep)`,
+      'cash'
+    );
     return true;
   },
 
   checkInGuest: (guestId, roomId) => {
     const s = get();
     const guestDef = GUESTS.find((g) => g.id === guestId);
+    const guestRt = s.guests.find((g) => g.id === guestId);
     const room = s.rooms.find((r) => r.id === roomId);
-    if (!guestDef || !room || room.occupantId) return false;
+    if (!guestDef || !guestRt || !room) return false;
+
+    // QA-002: Prevent duplicate room assignment
+    if (guestRt.status === 'checked_in' || guestRt.roomId !== null) {
+      get().pushNote(`${guestDef.name} is already checked into Room 0${guestRt.roomId}.`, 'warn');
+      return false;
+    }
+    if (room.occupantId) {
+      get().pushNote(`Room 0${roomId} is already occupied.`, 'warn');
+      return false;
+    }
+    // QA-002: Block checking guests into ruined / uncleaned rooms
+    if (!isRoomReadyForGuest(room)) {
+      get().pushNote(`Clean Room 0${roomId} to 100% and place a bed first!`, 'warn');
+      return false;
+    }
 
     const synMult = 1 + (s.synergy / 100) * 0.45;
     const archBonus = room.archetype === guestDef.preferredArchetype ? 1.25 : 1.0;
@@ -501,15 +849,43 @@ export const useGameStore = create<GameState>((set, get) => ({
     const payout = Math.round(Math.max(guestDef.nightlyRate, room.nightlyRate) * synMult * archBonus * stormMult);
 
     const nextRooms = s.rooms.map((r) => (r.id === roomId ? { ...r, occupantId: guestId } : r));
-    const nextGuests = s.guests.map((g) => (g.id === guestId ? { ...g, status: 'checked_in' as GuestStatus, roomId } : g));
+    const nextGuests = s.guests.map((g) =>
+      g.id === guestId ? { ...g, status: 'checked_in' as GuestStatus, roomId } : g
+    );
+    const nextRep = Math.min(100, s.reputation + (archBonus > 1 ? 10 : 4));
+    const nextStars = computeMotelStars(nextRooms, s.expansions, s.synergy, nextRep);
+    const nextReviews: GuestReview[] = [
+      {
+        id: `rev_ci_${Date.now()}`,
+        author: guestDef.name,
+        stars: archBonus > 1 ? 5 : Math.max(3, Math.round(room.roomStars)),
+        text:
+          archBonus > 1
+            ? `Spotless ${room.archetype} vibe in Room 0${roomId}—exactly what I wanted off Route 66!`
+            : `Clean room and warm lights in Room 0${roomId}. Would pull in off the highway again.`,
+        day: s.dayCount,
+      },
+      ...s.reviews.slice(0, 5),
+    ];
 
     audioEngine.playCash();
     set({
       cash: s.cash + payout,
       rooms: nextRooms,
       guests: nextGuests,
-      reputation: s.reputation + (archBonus > 1 ? 10 : 4),
+      reputation: nextRep,
+      stars: nextStars,
+      reviews: nextReviews,
+      objectiveText: computeObjectiveText({
+        rooms: nextRooms,
+        expansions: s.expansions,
+        guests: nextGuests,
+        cluesFound: s.cluesFound,
+        debt: s.debt,
+        stars: nextStars,
+      }),
     });
+    saveGameSnapshot(get());
     get().pushNote(`${guestDef.name} checked into Room 0${roomId} (+$${payout})`, 'cash');
     return true;
   },
@@ -518,6 +894,20 @@ export const useGameStore = create<GameState>((set, get) => ({
     const dlg = DIALOGUES[dialogueId];
     if (!dlg) return;
     audioEngine.playClick();
+    triggerActionPulse('talk', 0.5);
+    const s = get();
+    const matchedDef = GUESTS.find((g) => g.dialogueId === dlg.id);
+    const matchedRt = matchedDef ? s.guests.find((g) => g.id === matchedDef.id) : null;
+
+    // QA-001: If guest dialogue already completed, show flavor greeting only (ZERO repeatable payouts!)
+    if (matchedRt?.dialogueCompleted) {
+      const greeting =
+        matchedRt.status === 'checked_in'
+          ? `"Thanks again for taking care of us—Room 0${matchedRt.roomId} is the best stop on Mile Marker 42."`
+          : `"Good seeing you around the courtyard. Let me know once a clean room opens up."`;
+      set({ activeDialogue: dlg, dialogueResponse: greeting, tabletOpen: false });
+      return;
+    }
     set({ activeDialogue: dlg, dialogueResponse: null, tabletOpen: false });
   },
 
@@ -528,13 +918,18 @@ export const useGameStore = create<GameState>((set, get) => ({
     const opt = dlg.options[optionIdx];
     if (!opt) return;
 
+    const matchedGuest = GUESTS.find((g) => g.dialogueId === dlg.id);
+    const matchedRt = matchedGuest ? s.guests.find((g) => g.id === matchedGuest.id) : null;
+    if (matchedRt?.dialogueCompleted) {
+      set({ dialogueResponse: '"We already settled up—thanks again!"' });
+      return;
+    }
+
     audioEngine.playCash();
-    const nextCash = Math.max(0, s.cash + (opt.cashDelta ?? 0));
     const nextRep = Math.max(0, Math.min(100, s.reputation + (opt.repDelta ?? 0)));
     const nextSyn = Math.max(0, Math.min(100, s.synergy + (opt.synergyDelta ?? 0)));
     const nextHeat = Math.max(0, Math.min(100, s.heat + (opt.heatDelta ?? 0)));
-    const nextClues =
-      opt.addClue && !s.cluesFound.includes(opt.addClue) ? [...s.cluesFound, opt.addClue] : s.cluesFound;
+    const nextClues = opt.addClue ? addUniqueClue(s.cluesFound, opt.addClue) : s.cluesFound;
 
     let nextRooms = s.rooms;
     if (opt.fixPowerFree) {
@@ -544,33 +939,53 @@ export const useGameStore = create<GameState>((set, get) => ({
       });
     }
 
-    // Match guest for status updates / auto-assign room if open
-    const matchedGuest = GUESTS.find((g) => g.dialogueId === dlg.id);
+    let cashAward = opt.cashDelta ?? 0;
     let nextGuests = s.guests;
-    if (matchedGuest) {
-      let targetRoomId: number | null = null;
-      if (opt.checkInRoomBonus) {
-        const preferred =
+    let responseSuffix = '';
+
+    if (matchedGuest && matchedRt) {
+      let assignedRoomId: number | null = matchedRt.roomId;
+      let nextStatus: GuestStatus = opt.followUpGuestStatus ?? matchedRt.status;
+
+      // QA-002: Only auto-assign to a VACANT + READY room (never ruined, never duplicate!)
+      if (opt.checkInRoomBonus && assignedRoomId === null) {
+        const preferredReady =
           matchedGuest.preferredRoomId &&
-          nextRooms.find((r) => r.id === matchedGuest.preferredRoomId && !r.occupantId);
-        const openRoom = preferred || nextRooms.find((r) => !r.occupantId);
-        if (openRoom) {
-          targetRoomId = openRoom.id;
-          nextRooms = nextRooms.map((r) => (r.id === openRoom.id ? { ...r, occupantId: matchedGuest.id } : r));
+          nextRooms.find((r) => r.id === matchedGuest.preferredRoomId && !r.occupantId && isRoomReadyForGuest(r));
+        const openReady = preferredReady || nextRooms.find((r) => !r.occupantId && isRoomReadyForGuest(r));
+        if (openReady) {
+          assignedRoomId = openReady.id;
+          nextRooms = nextRooms.map((r) => (r.id === openReady.id ? { ...r, occupantId: matchedGuest.id } : r));
+          nextStatus = 'checked_in';
+        } else {
+          // Room not ready yet -> keep guest waiting without double-paying room rate
+          nextStatus = 'waiting';
+          if (opt.cashDelta && opt.cashDelta > 0 && opt.followUpGuestStatus === 'checked_in') {
+            cashAward = 0;
+            responseSuffix = ' (Clean & place a bed in a room first to check them in and collect their rate!)';
+          }
         }
+      } else if (opt.checkInRoomBonus && assignedRoomId !== null) {
+        // Already checked in via Tablet Ledger -> prevent double cash payout!
+        cashAward = 0;
       }
+
       nextGuests = s.guests.map((g) =>
         g.id === matchedGuest.id
           ? {
               ...g,
               talked: true,
-              status: opt.followUpGuestStatus ?? g.status,
-              roomId: targetRoomId ?? g.roomId,
+              dialogueCompleted: true,
+              lastChoiceTag: opt.tag,
+              status: nextStatus,
+              roomId: assignedRoomId,
             }
           : g
       );
     }
 
+    const nextCash = Math.max(0, s.cash + cashAward);
+    const nextStars = computeMotelStars(nextRooms, s.expansions, nextSyn, nextRep);
     set({
       cash: nextCash,
       reputation: nextRep,
@@ -579,13 +994,21 @@ export const useGameStore = create<GameState>((set, get) => ({
       cluesFound: nextClues,
       rooms: nextRooms,
       guests: nextGuests,
-      dialogueResponse: opt.responseText,
-      stars: computeMotelStars(nextRooms, s.expansions, nextSyn),
-      objectiveText:
-        nextClues.length >= 2 && !s.expansions.locked_basement
-          ? "2 Clues found! Unlock Uncle's Basement in Tablet → Expansions"
-          : s.objectiveText,
+      dialogueResponse: opt.responseText + responseSuffix,
+      stars: nextStars,
+      objectiveText: computeObjectiveText({
+        rooms: nextRooms,
+        expansions: s.expansions,
+        guests: nextGuests,
+        cluesFound: nextClues,
+        debt: s.debt,
+        stars: nextStars,
+      }),
     });
+    saveGameSnapshot(get());
+    if (responseSuffix) {
+      get().pushNote(`${matchedGuest?.name} is waiting — clean & furnish a room first!`, 'info');
+    }
   },
 
   closeDialogue: () => {
@@ -604,16 +1027,38 @@ export const useGameStore = create<GameState>((set, get) => ({
     if (!s.activeEvent) return;
     const ev = DYNAMIC_EVENTS[s.activeEvent];
     audioEngine.playCash();
-    let nextClues = s.cluesFound;
-    if (s.activeEvent === 'room3_briefcase' && !nextClues.includes('briefcase_deed')) {
-      nextClues = [...nextClues, 'briefcase_deed'];
-    }
+    triggerActionPulse('clean', 0.6);
+    const nextClues =
+      s.activeEvent === 'room3_briefcase' ? addUniqueClue(s.cluesFound, 'briefcase_deed') : s.cluesFound;
+    const nextRep = Math.min(100, s.reputation + ev.rewardRep);
+    const nextStars = computeMotelStars(s.rooms, s.expansions, s.synergy, nextRep);
+    const nextReviews: GuestReview[] = [
+      {
+        id: `rev_ev_${Date.now()}`,
+        author: 'Night Desk Log',
+        stars: 4,
+        text: `Handled "${ev.title}" quickly — courtyard stayed calm through the rain.`,
+        day: s.dayCount,
+      },
+      ...s.reviews.slice(0, 5),
+    ];
     set({
       cash: s.cash + ev.rewardCash,
-      reputation: Math.min(100, s.reputation + ev.rewardRep),
+      reputation: nextRep,
+      stars: nextStars,
       cluesFound: nextClues,
+      reviews: nextReviews,
       activeEvent: null,
+      objectiveText: computeObjectiveText({
+        rooms: s.rooms,
+        expansions: s.expansions,
+        guests: s.guests,
+        cluesFound: nextClues,
+        debt: s.debt,
+        stars: nextStars,
+      }),
     });
+    saveGameSnapshot(get());
     get().pushNote(`Resolved: ${ev.title} (+$${ev.rewardCash})`, 'cash');
   },
 
@@ -625,7 +1070,6 @@ export const useGameStore = create<GameState>((set, get) => ({
     const nextDay = nextPhase === 'DAY' ? s.dayCount + 1 : s.dayCount;
     const nextTod = nextPhase === 'DAY' ? 0.25 : nextPhase === 'DUSK' ? 0.56 : 0.88;
 
-    // Collect passive income from occupied rooms + synergy + expansions
     let income = 0;
     const synMult = 1 + (s.synergy / 100) * 0.45;
     let expBonus = 0;
@@ -636,8 +1080,6 @@ export const useGameStore = create<GameState>((set, get) => ({
       if (r.occupantId) income += Math.round((r.nightlyRate + expBonus) * synMult * 0.55);
     }
 
-    // Trigger dynamic Route 66 event occasionally when advancing into NIGHT
-    // (Skip power_outage if Big Earl already repaired the breaker panel!)
     const allPowerFixed = s.rooms.every((r) => r.powerFixed);
     const events: EventId[] = allPowerFixed
       ? ['room3_briefcase', 'trash_critter', 'route66_storm']
@@ -655,6 +1097,7 @@ export const useGameStore = create<GameState>((set, get) => ({
       cash: s.cash + income,
       activeEvent: nextEvent,
     });
+    saveGameSnapshot(get());
     if (income > 0) {
       get().pushNote(`${nextPhase} shift: collected $${income} from rooms & Route 66 synergy`, 'cash');
     } else {
@@ -689,6 +1132,16 @@ export const useGameStore = create<GameState>((set, get) => ({
     }));
   },
 
+  toggleFlashlight: () => {
+    audioEngine.playClick();
+    set((s) => ({ flashlightOn: !s.flashlightOn }));
+  },
+
+  toggleMinimap: () => {
+    audioEngine.playClick();
+    set((s) => ({ minimapOpen: !s.minimapOpen }));
+  },
+
   updateSettings: (patch) => {
     set((s) => {
       const next = { ...s.settings, ...patch };
@@ -696,10 +1149,23 @@ export const useGameStore = create<GameState>((set, get) => ({
       if (patch.weather !== undefined) audioEngine.setWeatherLevel(patch.weather);
       return { settings: next };
     });
+    saveGameSnapshot(get());
   },
 
   continueSandbox: () => {
+    const s = get();
     audioEngine.playClick();
-    set({ screen: 'playing', endingReason: null });
+    set({
+      screen: 'playing',
+      endingReason: null,
+      objectiveText: computeObjectiveText({
+        rooms: s.rooms,
+        expansions: s.expansions,
+        guests: s.guests,
+        cluesFound: s.cluesFound,
+        debt: s.debt,
+        stars: s.stars,
+      }),
+    });
   },
 }));

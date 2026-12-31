@@ -1,10 +1,12 @@
 import React from 'react';
-import { Film, Play, Settings } from 'lucide-react';
-import { useGameStore } from '../state/gameStore';
+import { Film, Play, RotateCcw, Settings } from 'lucide-react';
+import { hasSavedGame, useGameStore } from '../state/gameStore';
 
 export const TitleScreen: React.FC = () => {
   const startNewGame = useGameStore((s) => s.startNewGame);
+  const continueSavedGame = useGameStore((s) => s.continueSavedGame);
   const togglePause = useGameStore((s) => s.togglePause);
+  const canContinue = hasSavedGame();
 
   return (
     <div className="title-overlay">
@@ -19,7 +21,12 @@ export const TitleScreen: React.FC = () => {
         warning note. Restore six rooms, connect the Gas Station and Starlight Diner, and uncover what happened in Room 4.
       </p>
       <div className="title-actions">
-        <button className="btn btn-primary" onClick={() => startNewGame(false)}>
+        {canContinue && (
+          <button className="btn btn-primary" onClick={continueSavedGame}>
+            <RotateCcw size={16} /> Continue Saved Game
+          </button>
+        )}
+        <button className={`btn ${canContinue ? '' : 'btn-primary'}`} onClick={() => startNewGame(false)}>
           <Film size={16} /> New Game (Intro Movie)
         </button>
         <button className="btn" onClick={() => startNewGame(true)}>

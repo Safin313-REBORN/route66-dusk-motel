@@ -7,6 +7,7 @@ import {
   FURNITURE_CATALOG,
   FurnitureId,
   GUESTS,
+  isRoomReadyForGuest,
   ROOM_DEFS,
   SYNERGY_UPGRADES,
   WALL_STYLES,
@@ -18,12 +19,14 @@ import { useGameStore } from '../state/gameStore';
 export const DesignTablet: React.FC = () => {
   const tab = useGameStore((s) => s.tabletTab);
   const cash = useGameStore((s) => s.cash);
+  const debt = useGameStore((s) => s.debt);
   const rooms = useGameStore((s) => s.rooms);
   const inventory = useGameStore((s) => s.inventory);
   const expansions = useGameStore((s) => s.expansions);
   const synergyUpgrades = useGameStore((s) => s.synergyUpgrades);
   const synergy = useGameStore((s) => s.synergy);
   const guests = useGameStore((s) => s.guests);
+  const reviews = useGameStore((s) => s.reviews);
   const cluesFound = useGameStore((s) => s.cluesFound);
 
   const toggleTablet = useGameStore((s) => s.toggleTablet);
@@ -32,6 +35,7 @@ export const DesignTablet: React.FC = () => {
   const placeFurniture = useGameStore((s) => s.placeFurniture);
   const unlockExpansion = useGameStore((s) => s.unlockExpansion);
   const unlockSynergy = useGameStore((s) => s.unlockSynergy);
+  const payDebt = useGameStore((s) => s.payDebt);
   const checkInGuest = useGameStore((s) => s.checkInGuest);
   const openDialogue = useGameStore((s) => s.openDialogue);
 
@@ -41,7 +45,11 @@ export const DesignTablet: React.FC = () => {
     toggleTablet(false);
   };
 
-  const firstOpenRoom = rooms.find((r) => !r.occupantId);
+  const hasR4Clue = cluesFound.includes('room4_floorboard');
+  const cluesComplete = hasR4Clue && cluesFound.length >= 2;
+  const clueLabel = `${Math.min(2, cluesFound.length)}/2${cluesComplete ? ' ✓' : ''}`;
+  const firstReadyOpenRoom = rooms.find((r) => !r.occupantId && isRoomReadyForGuest(r));
+  const bedButtonLabel = (inventory.budget_bed ?? 0) > 0 ? '+Bed (Owned)' : '+Bed ($110)';
 
   return (
     <div className="modal-backdrop">
@@ -50,12 +58,23 @@ export const DesignTablet: React.FC = () => {
           <div>
             <div className="display" style={{ fontSize: 18 }}>Sunset Motel Tablet</div>
             <div className="mono" style={{ fontSize: 11, color: '#9aa3b2' }}>
-              Balance: ${cash.toLocaleString()} · Route 66 Synergy: {synergy}% · Clues: {cluesFound.length}/2
+              Balance: ${cash.toLocaleString()} · Debt: ${debt.toLocaleString()} · Synergy: {synergy}% · Clues: {clueLabel}
             </div>
           </div>
-          <button className="btn btn-sm" onClick={() => toggleTablet(false)}>
-            <X size={14} /> Close
-          </button>
+          <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+            {debt > 0 && (
+              <button
+                className="btn btn-sm btn-primary"
+                disabled={cash < 100}
+                onClick={() => payDebt(500)}
+              >
+                Pay Debt (${Math.min(500, debt)})
+              </button>
+            )}
+            <button className="btn btn-sm" onClick={() => toggleTablet(false)}>
+              <X size={14} /> Close
+            </button>
+          </div>
         </div>
 
         <div className="modal-tabs">
@@ -80,47 +99,56 @@ export const DesignTablet: React.FC = () => {
           {tab === 'rooms' && (
             <>
               <div className="grid-2">
-                {rooms.map((r) => (
-                  <div key={r.id} className="item-card">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <strong>Room 0{r.id}</strong>
-                      <span className="badge badge-brass">{r.archetype}</span>
+                {rooms.map((r) => {
+                  const ready = isRoomReadyForGuest(r);
+                  return (
+                    <div key={r.id} className="item-card">
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <strong>Room 0{r.id}</strong>
+                        <span className={`badge ${ready ? 'badge-ok' : 'badge-brass'}`}>
+                          {r.occupantId ? 'Occupied' : ready ? `Ready · ${r.archetype}` : r.archetype}
+                        </span>
+                      </div>
+                      <div style={{ display: 'flex', gap: 10, fontSize: 12, color: '#b7bfcc' }}>
+                        <span>Clean: {r.cleanliness}%</span>
+                        <span style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
+                          <Star size={11} fill="#c8a46b" color="#c8a46b" /> {r.roomStars.toFixed(1)}
+                        </span>
+                        <span>${r.nightlyRate}/night</span>
+                      </div>
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                        <button className="btn btn-sm" onClick={() => warpToRoom(r.id)}>
+                          <MapPin size={12} /> Enter Room
+                        </button>
+                        <button
+                          className="btn btn-sm"
+                          onClick={() => applyRoomSurface(r.id, 'wall', 'retro' as WallStyleId)}
+                        >
+                          Retro Wall ($65)
+                        </button>
+                        <button
+                          className="btn btn-sm"
+                          onClick={() => applyRoomSurface(r.id, 'floor', 'wood' as FloorStyleId)}
+                        >
+                          Wood Floor ($60)
+                        </button>
+                        <button
+                          className="btn btn-sm btn-primary"
+                          onClick={() => placeFurniture(r.id, 'budget_bed')}
+                        >
+                          {bedButtonLabel}
+                        </button>
+                      </div>
+                      <div style={{ fontSize: 11, color: '#8f98a8' }}>
+                        {r.occupantId
+                          ? `Occupied by ${GUESTS.find((g) => g.id === r.occupantId)?.name}`
+                          : ready
+                            ? 'Vacant & Ready for Guests'
+                            : 'Clean to 100% & add a bed to unlock check-in'}
+                      </div>
                     </div>
-                    <div style={{ display: 'flex', gap: 10, fontSize: 12, color: '#b7bfcc' }}>
-                      <span>Clean: {r.cleanliness}%</span>
-                      <span style={{ display: 'flex', alignItems: 'center', gap: 3 }}>
-                        <Star size={11} fill="#c8a46b" color="#c8a46b" /> {r.roomStars.toFixed(1)}
-                      </span>
-                      <span>${r.nightlyRate}/night</span>
-                    </div>
-                    <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                      <button className="btn btn-sm" onClick={() => warpToRoom(r.id)}>
-                        <MapPin size={12} /> Enter Room
-                      </button>
-                      <button
-                        className="btn btn-sm"
-                        onClick={() => applyRoomSurface(r.id, 'wall', 'retro' as WallStyleId)}
-                      >
-                        Retro Wall ($65)
-                      </button>
-                      <button
-                        className="btn btn-sm"
-                        onClick={() => applyRoomSurface(r.id, 'floor', 'wood' as FloorStyleId)}
-                      >
-                        Wood Floor ($60)
-                      </button>
-                      <button
-                        className="btn btn-sm btn-primary"
-                        onClick={() => placeFurniture(r.id, 'budget_bed', 0, -1.2)}
-                      >
-                        +Bed
-                      </button>
-                    </div>
-                    <div style={{ fontSize: 11, color: '#8f98a8' }}>
-                      {r.occupantId ? `Occupied by ${GUESTS.find((g) => g.id === r.occupantId)?.name}` : 'Vacant'}
-                    </div>
-                  </div>
-                ))}
+                  );
+                })}
               </div>
 
               <div className="stat-label" style={{ marginTop: 6 }}>Furniture Catalog (Buy & Store)</div>
@@ -158,7 +186,10 @@ export const DesignTablet: React.FC = () => {
             <div className="grid-2">
               {EXPANSIONS.map((e) => {
                 const owned = expansions[e.id];
-                const lockedByClues = e.requiredClues && cluesFound.length < e.requiredClues;
+                const isBasement = e.id === 'locked_basement';
+                const lockedByClues = isBasement
+                  ? !hasR4Clue || cluesFound.length < 2
+                  : e.requiredClues && cluesFound.length < e.requiredClues;
                 return (
                   <div key={e.id} className="item-card">
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -173,9 +204,9 @@ export const DesignTablet: React.FC = () => {
                     <div className="mono" style={{ fontSize: 11, color: '#e4c48a' }}>
                       ${e.cost} · +{e.starBonus}★ {e.rateBonus > 0 ? `· +$${e.rateBonus}/room` : ''}
                     </div>
-                    {e.requiredClues && !owned && (
+                    {isBasement && !owned && (
                       <div style={{ fontSize: 11, color: lockedByClues ? '#e28b52' : '#96d6a6' }}>
-                        Story Clues: {cluesFound.length}/{e.requiredClues}
+                        Clues: {clueLabel} · Room 04 Note: {hasR4Clue ? 'Found ✓' : 'Required'}
                       </div>
                     )}
                     <button
@@ -183,7 +214,13 @@ export const DesignTablet: React.FC = () => {
                       disabled={owned || Boolean(lockedByClues)}
                       onClick={() => unlockExpansion(e.id)}
                     >
-                      {owned ? 'Completed' : lockedByClues ? 'Find 2 Clues' : `Build ($${e.cost})`}
+                      {owned
+                        ? 'Completed'
+                        : lockedByClues
+                          ? !hasR4Clue
+                            ? 'Inspect Room 04 Note'
+                            : 'Find 2 Clues'
+                          : `Build ($${e.cost})`}
                     </button>
                   </div>
                 );
@@ -219,37 +256,67 @@ export const DesignTablet: React.FC = () => {
           )}
 
           {tab === 'ledger' && (
-            <div className="grid-2">
-              {GUESTS.map((def, idx) => {
-                const rt = guests[idx];
-                return (
-                  <div key={def.id} className="item-card">
-                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                      <strong>{def.name}</strong>
-                      <span className="badge">{rt.status.replace('_', ' ')}</span>
-                    </div>
-                    <div style={{ fontSize: 11, color: '#c8a46b' }}>{def.role}</div>
-                    <div style={{ fontSize: 12, color: '#aeb6c4' }}>{def.introLine}</div>
-                    <div className="mono" style={{ fontSize: 11, color: '#9aa3b2' }}>
-                      Prefers: {def.preferredArchetype} · Base ${def.nightlyRate}
-                    </div>
-                    <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-                      <button className="btn btn-sm" onClick={() => openDialogue(def.dialogueId)}>
-                        Talk
-                      </button>
-                      {rt.status === 'waiting' && firstOpenRoom && (
-                        <button
-                          className="btn btn-sm btn-primary"
-                          onClick={() => checkInGuest(def.id, def.preferredRoomId ?? firstOpenRoom.id)}
-                        >
-                          Check In (Rm 0{def.preferredRoomId ?? firstOpenRoom.id})
+            <>
+              <div className="grid-2">
+                {GUESTS.map((def, idx) => {
+                  const rt = guests[idx];
+                  const preferredReady =
+                    def.preferredRoomId &&
+                    rooms.find(
+                      (r) => r.id === def.preferredRoomId && !r.occupantId && isRoomReadyForGuest(r)
+                    );
+                  const targetRoom = preferredReady || firstReadyOpenRoom || null;
+                  return (
+                    <div key={def.id} className="item-card">
+                      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <strong>{def.name}</strong>
+                        <span className={`badge ${rt.status === 'checked_in' ? 'badge-ok' : ''}`}>
+                          {rt.status.replace('_', ' ')}
+                          {rt.roomId ? ` · Rm 0${rt.roomId}` : ''}
+                        </span>
+                      </div>
+                      <div style={{ fontSize: 11, color: '#c8a46b' }}>{def.role}</div>
+                      <div style={{ fontSize: 12, color: '#aeb6c4' }}>{def.introLine}</div>
+                      <div className="mono" style={{ fontSize: 11, color: '#9aa3b2' }}>
+                        Prefers: {def.preferredArchetype} · Base ${def.nightlyRate}
+                      </div>
+                      <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
+                        <button className="btn btn-sm" onClick={() => openDialogue(def.dialogueId)}>
+                          {rt.dialogueCompleted ? 'Greet' : 'Talk'}
                         </button>
-                      )}
+                        {rt.status === 'waiting' && rt.roomId === null && (
+                          targetRoom ? (
+                            <button
+                              className="btn btn-sm btn-primary"
+                              onClick={() => checkInGuest(def.id, targetRoom.id)}
+                            >
+                              Check In (Rm 0{targetRoom.id})
+                            </button>
+                          ) : (
+                            <span className="badge badge-brass">Clean & Bed a Room First</span>
+                          )
+                        )}
+                      </div>
                     </div>
+                  );
+                })}
+              </div>
+
+              <div className="stat-label" style={{ marginTop: 8 }}>Recent Route 66 Guest Reviews</div>
+              <div className="review-list">
+                {reviews.map((rev) => (
+                  <div key={rev.id} className="item-card" style={{ padding: '10px 12px' }}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                      <strong style={{ fontSize: 12 }}>{rev.author} · Day {rev.day}</strong>
+                      <span className="mono" style={{ fontSize: 11, color: '#e4c48a' }}>
+                        {'★'.repeat(Math.max(1, Math.min(5, rev.stars)))}
+                      </span>
+                    </div>
+                    <div style={{ fontSize: 12, color: '#cfd5df' }}>{rev.text}</div>
                   </div>
-                );
-              })}
-            </div>
+                ))}
+              </div>
+            </>
           )}
         </div>
       </div>
