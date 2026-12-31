@@ -67,10 +67,13 @@ export function triggerActionPulse(kind: 'clean' | 'place' | 'talk', duration = 
   inputState.actionPulse = { kind, until: inputState.simTime + duration };
 }
 
-// Accurate metric ground surface height (concrete walkway curb step-up vs asphalt lot/interiors)
+// Accurate metric ground surface height (walkway, room floor slab, or asphalt lot)
 export function getGroundHeight(x: number, z: number): number {
-  if (x >= -18.55 && x <= 22.95 && z >= -4.3 && z <= -0.6) {
-    return 0.105; // top surface of 0.10m concrete walkway slab
+  if (x >= -18.55 && x <= 22.95 && z >= -4.25 && z <= -0.58) {
+    return 0.104; // top surface of 0.10m concrete walkway slab
+  }
+  if (x >= -17.6 && x <= 22.1 && z < -4.25 && z > -10.8) {
+    return 0.084; // top surface of 0.08m Reception & Room floor slab
   }
   return 0.005;
 }
@@ -129,6 +132,8 @@ export const WORLD_COLLIDERS: ColliderBox[] = [
     minZ: -1.41,
     maxZ: -1.09,
   })),
+  // ICE machine outside Reception/Room 01
+  { minX: -9.0, maxX: -7.7, minZ: -4.3, maxZ: -3.35 },
   // Neon Motel Sign plinth
   { minX: -13.6, maxX: -11.4, minZ: 12.7, maxZ: 14.3 },
   // Parked guest vehicles cleanly centered in stalls (bays 0, 2, 3, 4 at z=2.25)
@@ -173,6 +178,40 @@ export function resolvePlayerCollisions(pos: THREE.Vector3, radius = 0.36, hasLa
     pushOut(WORLD_COLLIDERS[i]);
   }
   if (hasLaundry) pushOut(LAUNDRY_COLLIDER);
+}
+
+/**
+ * Solid horizontal capsule separation so player and NPCs never overlap or walk through each other.
+ */
+export function resolveCharacterSeparation(
+  pos: { x: number; z: number },
+  selfId: string | null,
+  minDist = 0.74
+) {
+  const pushFrom = (ox: number, oz: number) => {
+    const dx = pos.x - ox;
+    const dz = pos.z - oz;
+    const dSq = dx * dx + dz * dz;
+    if (dSq < minDist * minDist) {
+      if (dSq < 0.0001) {
+        pos.x += minDist;
+        return;
+      }
+      const d = Math.sqrt(dSq);
+      const push = minDist - d;
+      pos.x += (dx / d) * push;
+      pos.z += (dz / d) * push;
+    }
+  };
+
+  if (selfId !== null) {
+    pushFrom(inputState.playerPos.x, inputState.playerPos.z);
+  }
+  for (const id in inputState.npcPositions) {
+    if (id === selfId) continue;
+    const np = inputState.npcPositions[id];
+    pushFrom(np.x, np.z);
+  }
 }
 
 // Spring-arm camera collision check (QA-008): ray-marches player shoulder -> desired camera

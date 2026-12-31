@@ -8,6 +8,7 @@ import {
   getGroundHeight,
   inputState,
   NearbyPrompt,
+  resolveCharacterSeparation,
   resolvePlayerCollisions,
 } from '../core/InputState';
 import { audioEngine } from '../core/AudioEngine';
@@ -27,10 +28,10 @@ const GUEST_CONFIGS: Record<string, GuestConfig> = {
     human: 'andre_casual',
     height: 1.82,
     waypoints: [
-      [-10.2, -2.35],
-      [-7.2, -2.35],
-      [-9.8, -1.9],
-      [-12.6, -2.35],
+      [-10.2, -2.1],
+      [-7.2, -2.1],
+      [-9.8, -1.95],
+      [-12.6, -2.1],
     ],
     pauseAction: 'Idle',
     walkSpeed: 1.25,
@@ -78,6 +79,8 @@ function wrapAngle(a: number): number {
   while (a < -Math.PI) a += Math.PI * 2;
   return a;
 }
+
+const _npcScratch = new THREE.Vector3();
 
 const WalkingGuestNPC: React.FC<{
   guestId: string;
@@ -149,6 +152,13 @@ const WalkingGuestNPC: React.FC<{
         s.action = 'Walk';
       }
     }
+
+    // Keep NPCs clear of walls, ICE machine, awning posts, player, and each other
+    _npcScratch.set(s.x, s.y, s.z);
+    resolvePlayerCollisions(_npcScratch, 0.34, useGameStore.getState().expansions.laundry_room);
+    s.x = _npcScratch.x;
+    s.z = _npcScratch.z;
+    resolveCharacterSeparation(s, guestId, 0.82);
 
     // Measure actual displacement speed so NPC feet never slide
     const movedDist = Math.hypot(s.x - prevX, s.z - prevZ);
@@ -334,6 +344,7 @@ export const PlayerAndNPCs: React.FC = () => {
 
     if (st.screen !== 'playing') return;
 
+    let justWarped = false;
     if (inputState.warpTarget) {
       const wx = inputState.warpTarget.x;
       const wz = inputState.warpTarget.z;
@@ -344,6 +355,7 @@ export const PlayerAndNPCs: React.FC = () => {
       velRef.current.z = 0;
       inputState.speed = 0;
       inputState.warpTarget = null;
+      justWarped = true;
     }
 
     const frozen = st.tabletOpen || st.pauseOpen || Boolean(st.activeDialogue);
@@ -424,6 +436,8 @@ export const PlayerAndNPCs: React.FC = () => {
     if (velRef.current.x !== 0 || velRef.current.z !== 0) {
       inputState.playerPos.x += velRef.current.x * dt;
       inputState.playerPos.z += velRef.current.z * dt;
+      resolvePlayerCollisions(inputState.playerPos, 0.36, st.expansions.laundry_room);
+      resolveCharacterSeparation(inputState.playerPos, null, 0.72);
       resolvePlayerCollisions(inputState.playerPos, 0.36, st.expansions.laundry_room);
     }
 
@@ -507,7 +521,8 @@ export const PlayerAndNPCs: React.FC = () => {
     const indoors = inputState.currentRoomId !== null;
     if (st.cameraMode === 'firstperson') {
       _desiredCam.set(inputState.playerPos.x, inputState.playerPos.y + 1.62, inputState.playerPos.z);
-      camera.position.lerp(_desiredCam, Math.min(1, dt * 16));
+      if (justWarped) camera.position.copy(_desiredCam);
+      else camera.position.lerp(_desiredCam, Math.min(1, dt * 16));
       const lookX =
         camera.position.x - Math.sin(inputState.cameraYaw) * Math.cos(inputState.cameraPitch) * 6;
       const lookY = camera.position.y - Math.sin(inputState.cameraPitch) * 4;
@@ -523,7 +538,8 @@ export const PlayerAndNPCs: React.FC = () => {
         inputState.playerPos.z + Math.cos(inputState.cameraYaw) * rDist
       );
       clipCameraSegment(_shoulder, _desiredCam, _clippedCam, true, inputState.currentRoomId);
-      camera.position.lerp(_clippedCam, Math.min(1, dt * 13));
+      if (justWarped) camera.position.copy(_clippedCam);
+      else camera.position.lerp(_clippedCam, Math.min(1, dt * 13));
       // Follow cameraYaw indoors so turning around to exit a room looks straight out the door!
       _camTarget.set(
         inputState.playerPos.x - Math.sin(inputState.cameraYaw) * 0.65,
@@ -532,19 +548,28 @@ export const PlayerAndNPCs: React.FC = () => {
       );
       camera.lookAt(_camTarget);
     } else {
+      // Smart walkway camera pulls closer on the covered porch so parked cars & poles stay out of frame
+      const onWalkway =
+        inputState.playerPos.z <= -0.6 &&
+        inputState.playerPos.z >= -4.25 &&
+        inputState.playerPos.x >= -18.5 &&
+        inputState.playerPos.x <= 22.8;
       _shoulder.set(inputState.playerPos.x, inputState.playerPos.y + 1.48, inputState.playerPos.z);
-      const dist = 5.0;
-      const height = inputState.playerPos.y + 1.95 + Math.sin(inputState.cameraPitch) * 2.4;
+      const dist = onWalkway ? 3.35 : 5.0;
+      const height = onWalkway
+        ? inputState.playerPos.y + 1.75 + Math.sin(inputState.cameraPitch) * 1.9
+        : inputState.playerPos.y + 1.95 + Math.sin(inputState.cameraPitch) * 2.4;
       const hDist = Math.cos(inputState.cameraPitch) * dist;
-      const offX = Math.cos(inputState.cameraYaw) * 0.4;
-      const offZ = -Math.sin(inputState.cameraYaw) * 0.4;
+      const offX = Math.cos(inputState.cameraYaw) * (onWalkway ? 0.25 : 0.4);
+      const offZ = -Math.sin(inputState.cameraYaw) * (onWalkway ? 0.25 : 0.4);
       _desiredCam.set(
         inputState.playerPos.x + Math.sin(inputState.cameraYaw) * hDist + offX,
         Math.max(1.05, height),
         inputState.playerPos.z + Math.cos(inputState.cameraYaw) * hDist + offZ
       );
       clipCameraSegment(_shoulder, _desiredCam, _clippedCam, false, null);
-      camera.position.lerp(_clippedCam, Math.min(1, dt * 11));
+      if (justWarped) camera.position.copy(_clippedCam);
+      else camera.position.lerp(_clippedCam, Math.min(1, dt * 11));
       _camTarget.set(
         inputState.playerPos.x + offX * 0.35,
         inputState.playerPos.y + 1.25,

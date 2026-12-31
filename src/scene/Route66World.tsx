@@ -463,7 +463,7 @@ const MotelRoomUnit: React.FC<{
         if (task.kind === 'trash' && task.id.endsWith('t1')) {
           return (
             <group key={task.id} position={[task.x, 0.08, task.z]}>
-              <ContactBlob pos={[0, 0, 0]} size={0.85} opacity={0.8} />
+              <ContactBlob pos={[0, 0.002, 0]} size={0.85} opacity={0.8} />
               <PHProp name="trashbag" position={[0, 0, 0]} scale={0.95} />
             </group>
           );
@@ -471,7 +471,7 @@ const MotelRoomUnit: React.FC<{
         if (task.kind === 'trash') {
           return (
             <group key={task.id} position={[task.x, 0.08, task.z]}>
-              <ContactBlob pos={[0, 0, 0]} size={0.85} opacity={0.78} />
+              <ContactBlob pos={[0, 0.002, 0]} size={0.85} opacity={0.78} />
               <PHProp name="cardboard_box_01" position={[0, 0, 0]} scale={1.1} rotation={[0, 0.4, 0]} />
             </group>
           );
@@ -663,12 +663,12 @@ export const Route66World: React.FC = () => {
         </mesh>
       ))}
 
-      {/* Covered Concrete Walkway + Modern Beveled Curb Edge along Reception & Rooms 1..6 */}
+      {/* Covered Concrete Walkway + Flush Beveled Curb Edge along Reception & Rooms 1..6 */}
       <mesh position={[2.2, 0.05, -2.5]} material={walkwayConcretePom} receiveShadow>
         <boxGeometry args={[41.5, 0.1, 3.6]} />
       </mesh>
-      <mesh position={[2.2, 0.065, -0.7]} receiveShadow castShadow>
-        <boxGeometry args={[41.6, 0.13, 0.22]} />
+      <mesh position={[2.2, 0.052, -0.7]} receiveShadow castShadow>
+        <boxGeometry args={[41.6, 0.104, 0.22]} />
         <meshStandardMaterial color="#a69e90" roughness={0.78} />
       </mesh>
 
