@@ -57,6 +57,7 @@ export interface GameSettings {
   graphics: 'cinema' | 'balanced' | 'performance';
   weather: 'rain' | 'drizzle' | 'clear';
   audioEnabled: boolean;
+  hudMode: 'clean' | 'detailed';
 }
 
 export interface GameState {
@@ -188,6 +189,31 @@ function computeMotelStars(
   return Math.min(5, Math.max(1.0, Number((0.6 + avgRoom * 0.75 + expBonus + synBonus + repBonus).toFixed(1))));
 }
 
+export function getObjectiveWarpTarget(state: {
+  rooms: RoomState[];
+  expansions: Record<ExpansionId, boolean>;
+  guests: GuestRuntime[];
+  cluesFound: string[];
+}): { x: number; z: number; yaw: number; label: string; openTab?: 'rooms' | 'expansions' | 'synergy' | 'ledger' } {
+  if (state.expansions.locked_basement) {
+    return { x: -13.0, z: -0.5, yaw: Math.PI, label: 'Motel Menu', openTab: 'rooms' };
+  }
+  const r1 = state.rooms[0];
+  if (r1 && (r1.cleanliness < 100 || !r1.furniture.some((f) => FURNITURE_CATALOG[f.id].category === 'bed'))) {
+    return { x: -5.5, z: -5.7, yaw: Math.PI, label: 'Go to Rm 01' };
+  }
+  if (!state.guests.some((g) => g.status === 'checked_in' || g.roomId !== null)) {
+    return { x: -10.2, z: -2.0, yaw: Math.PI, label: 'Check In', openTab: 'ledger' };
+  }
+  if (!state.cluesFound.includes('room4_floorboard')) {
+    return { x: 9.5, z: -5.7, yaw: Math.PI, label: 'Go to Rm 04' };
+  }
+  if (state.cluesFound.length < 2) {
+    return { x: -10.2, z: -2.0, yaw: Math.PI, label: 'Guests', openTab: 'ledger' };
+  }
+  return { x: -16.2, z: -10.0, yaw: Math.PI, label: 'Unlock', openTab: 'expansions' };
+}
+
 export function computeObjectiveText(state: {
   rooms: RoomState[];
   expansions: Record<ExpansionId, boolean>;
@@ -198,28 +224,28 @@ export function computeObjectiveText(state: {
 }): string {
   if (state.expansions.locked_basement) {
     if (state.debt > 0) {
-      return `Pay off remaining $${state.debt.toLocaleString()} debt or reach 5.0★ Rating in Sandbox Mode`;
+      return `Pay off $${state.debt.toLocaleString()} debt or reach 5.0★`;
     }
-    return `Sandbox Mode: Restore all 6 rooms & reach 5.0★ Route 66 Rating (${state.stars.toFixed(1)}★)`;
+    return `Restore all 6 rooms to 5.0★ (${state.stars.toFixed(1)}★)`;
   }
 
   const r1 = state.rooms[0];
   if (r1 && r1.cleanliness < 100) {
-    return `Clean Room 01 debris (${r1.cleanliness}%) [Tool 2 / E]`;
+    return `Clean Room 01 (${r1.cleanliness}%)`;
   }
   if (r1 && !r1.furniture.some((f) => FURNITURE_CATALOG[f.id].category === 'bed')) {
-    return 'Place a bed in Room 01 [Tool 4] to welcome your first guest';
+    return 'Place a bed in Room 01';
   }
   if (!state.guests.some((g) => g.status === 'checked_in' || g.roomId !== null)) {
-    return 'Check in a waiting guest via Tablet [Tab] or talk in the courtyard';
+    return 'Check in a waiting guest';
   }
   if (!state.cluesFound.includes('room4_floorboard')) {
-    return "Investigate Room 04 floorboards [E] for Uncle Hal's secret note";
+    return "Check Room 04 floorboards for Uncle's note";
   }
   if (state.cluesFound.length < 2) {
-    return `Talk to Big Earl, Elena, or Agent Mercer for the 2nd Basement clue (${Math.min(2, state.cluesFound.length)}/2)`;
+    return `Ask guests for 1 more clue (${Math.min(2, state.cluesFound.length)}/2)`;
   }
-  return "2 Clues ready! Unlock Uncle's Locked Basement ($600) in Tablet → Expansions";
+  return "Unlock Uncle's Basement ($600)";
 }
 
 function buildFreshCore() {
@@ -268,7 +294,7 @@ function buildFreshCore() {
     objectiveText: computeObjectiveText({ rooms, expansions, guests, cluesFound, debt: 4200, stars }),
     cameraMode: 'thirdperson' as const,
     flashlightOn: false,
-    minimapOpen: true,
+    minimapOpen: false,
     tabletOpen: false,
     tabletTab: 'rooms' as const,
     pauseOpen: false,
@@ -326,6 +352,7 @@ export const useGameStore = create<GameState>((set, get) => ({
     graphics: 'balanced',
     weather: 'rain',
     audioEnabled: true,
+    hudMode: 'clean',
   },
   ...buildFreshCore(),
 
@@ -395,7 +422,12 @@ export const useGameStore = create<GameState>((set, get) => ({
         cluesFound,
         reviews: Array.isArray(data.reviews) ? data.reviews : makeInitialReviews(),
         activeEvent: data.activeEvent ?? null,
-        settings: data.settings ?? get().settings,
+        settings: {
+          graphics: data.settings?.graphics ?? 'balanced',
+          weather: data.settings?.weather ?? 'rain',
+          audioEnabled: data.settings?.audioEnabled ?? true,
+          hudMode: data.settings?.hudMode ?? 'clean',
+        },
         objectiveText: computeObjectiveText({ rooms, expansions, guests, cluesFound, debt, stars }),
         screen: 'playing',
       });

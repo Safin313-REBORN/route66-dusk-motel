@@ -11,73 +11,100 @@ export const PauseSettingsModal: React.FC = () => {
 
   return (
     <div className="modal-backdrop">
-      <div className="modal-panel" style={{ width: 'min(520px, 92vw)' }}>
+      <div className="modal-panel" style={{ width: 'min(480px, 92vw)' }}>
         <div className="modal-header">
           <div className="display" style={{ fontSize: 18 }}>
-            {screen === 'title' ? 'Settings' : 'Pause & Settings'}
+            {screen === 'title' ? 'Settings' : 'Paused'}
           </div>
           <button className="btn btn-sm" onClick={() => togglePause(false)}>
             <X size={14} /> {screen === 'title' ? 'Close' : 'Resume'}
           </button>
         </div>
 
-        <div className="modal-body">
+        <div className="modal-body" style={{ gap: 10 }}>
           <div className="item-card">
-            <div className="stat-label">Graphics Quality</div>
+            <div className="stat-label">Screen Style</div>
             <div style={{ display: 'flex', gap: 6 }}>
-              {(['cinema', 'balanced', 'performance'] as const).map((g) => (
+              <button
+                className={`btn btn-sm ${settings.hudMode === 'clean' ? 'btn-primary' : ''}`}
+                onClick={() => updateSettings({ hudMode: 'clean' })}
+              >
+                Clean (Simple)
+              </button>
+              <button
+                className={`btn btn-sm ${settings.hudMode === 'detailed' ? 'btn-primary' : ''}`}
+                onClick={() => updateSettings({ hudMode: 'detailed' })}
+              >
+                Full Details
+              </button>
+            </div>
+          </div>
+
+          <div className="item-card">
+            <div className="stat-label">Graphics</div>
+            <div style={{ display: 'flex', gap: 6 }}>
+              {([
+                ['cinema', 'High'],
+                ['balanced', 'Balanced'],
+                ['performance', 'Fast'],
+              ] as const).map(([val, label]) => (
                 <button
-                  key={g}
-                  className={`btn btn-sm ${settings.graphics === g ? 'btn-primary' : ''}`}
-                  onClick={() => updateSettings({ graphics: g })}
+                  key={val}
+                  className={`btn btn-sm ${settings.graphics === val ? 'btn-primary' : ''}`}
+                  onClick={() => updateSettings({ graphics: val })}
                 >
-                  {g.toUpperCase()}
+                  {label}
                 </button>
               ))}
             </div>
           </div>
 
           <div className="item-card">
-            <div className="stat-label">Route 66 Weather</div>
+            <div className="stat-label">Weather</div>
             <div style={{ display: 'flex', gap: 6 }}>
-              {(['rain', 'drizzle', 'clear'] as const).map((w) => (
+              {([
+                ['rain', 'Rain'],
+                ['drizzle', 'Light'],
+                ['clear', 'Clear'],
+              ] as const).map(([val, label]) => (
                 <button
-                  key={w}
-                  className={`btn btn-sm ${settings.weather === w ? 'btn-primary' : ''}`}
-                  onClick={() => updateSettings({ weather: w })}
+                  key={val}
+                  className={`btn btn-sm ${settings.weather === val ? 'btn-primary' : ''}`}
+                  onClick={() => updateSettings({ weather: val })}
                 >
-                  {w.toUpperCase()}
+                  {label}
                 </button>
               ))}
             </div>
           </div>
 
           <div className="item-card" style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-            <span style={{ fontSize: 13 }}>Ambient Audio (Rain & Neon Hum)</span>
+            <span style={{ fontSize: 13 }}>Sound & Ambient Rain</span>
             <button
               className="btn btn-sm"
               onClick={() => updateSettings({ audioEnabled: !settings.audioEnabled })}
             >
               {settings.audioEnabled ? <Volume2 size={14} /> : <VolumeX size={14} />}
-              {settings.audioEnabled ? 'ON' : 'MUTED'}
+              {settings.audioEnabled ? 'On' : 'Muted'}
             </button>
           </div>
 
           <div className="item-card">
-            <div className="stat-label">Controls</div>
-            <div className="mono" style={{ fontSize: 11, color: '#aeb6c4', lineHeight: 1.65 }}>
-              WASD / Arrows: Move · Shift: Sprint (Stamina) · Click World + Move Mouse: 360° Look
-              <br />
-              V: 3rd/1st Person · F: Flashlight · M: Radar Map · E: Interact
-              <br />
-              1-5: Tools · R: Rotate · Tab: Motel Tablet · Esc: Pause / Close
+            <div className="stat-label">Quick Controls</div>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
+              <span className="badge">WASD · Walk</span>
+              <span className="badge">Mouse · 360° Look</span>
+              <span className="badge">E · Interact</span>
+              <span className="badge">Tab · Motel Menu</span>
+              <span className="badge">Shift · Run</span>
+              <span className="badge">F · Light</span>
             </div>
           </div>
 
-          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end' }}>
+          <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', marginTop: 2 }}>
             {screen === 'playing' && (
               <button className="btn btn-sm" onClick={() => startNewGame(false)}>
-                Restart Story Intro
+                Restart Story
               </button>
             )}
             <button className="btn btn-primary btn-sm" onClick={() => togglePause(false)}>

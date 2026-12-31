@@ -349,6 +349,56 @@ body,
   gap: 8px;
 }
 
+.hud-pill-bar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 7px 12px;
+  border-radius: 99px;
+}
+
+.stat-item-inline {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.hud-dot {
+  width: 3px;
+  height: 3px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.25);
+}
+
+.hud-shift-btn {
+  padding: 4px 10px;
+  font-size: 11px;
+  border-radius: 99px;
+}
+
+.goal-card {
+  width: 100%;
+  padding: 9px 12px;
+}
+
+.whisper-tip {
+  font-size: 11px;
+  color: rgba(240, 242, 245, 0.78);
+  background: rgba(12, 14, 18, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  border-radius: 99px;
+  padding: 4px 12px;
+  backdrop-filter: blur(6px);
+  pointer-events: none;
+}
+
+.toolbar-sep {
+  width: 1px;
+  height: 24px;
+  background: rgba(255, 255, 255, 0.12);
+  margin: 0 3px;
+}
+
 .sub-toolbar--furnish {
   max-width: 94vw;
 }
